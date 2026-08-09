@@ -15,15 +15,19 @@ data class SquatResult(
     val feedback: String,
     val isRepCounted: Boolean,
     val currentKneeAngle: Float,
-    val isBodyVisible: Boolean
+    val leftKneeAngle: Float = 0f,
+    val rightKneeAngle: Float = 0f,
+    val confidence: Float = 0f,
+    val activeSideText: String = "",
+    val isBodyVisible: Boolean = true
 )
 
 class SquatStateMachine(
     val targetReps: Int = 20,
-    val standingThresholdAngle: Float = 155.0f,
-    val downThresholdAngle: Float = 100.0f,
-    val minVisibilityThreshold: Float = 0.5f,
-    val minRepDurationMs: Long = 400L
+    val standingThresholdAngle: Float = 145.0f,
+    val downThresholdAngle: Float = 125.0f,
+    val minVisibilityThreshold: Float = 0.40f,
+    val minRepDurationMs: Long = 300L
 ) {
     var state: SquatState = SquatState.STANDING
         private set
@@ -31,7 +35,8 @@ class SquatStateMachine(
         private set
 
     private var lastStateChangeTimeMs: Long = 0L
-    private val angleHistory = mutableListOf<Float>()
+    private var smoothedAngle: Float = 0f
+    private var baselineHipY: Float? = null
 
     fun processFrame(landmarks: Map<Int, Landmark>, currentTimeMs: Long = System.currentTimeMillis()): SquatResult {
         val leftHip = landmarks[PoseLandmarkIndex.LEFT_HIP]
@@ -41,47 +46,71 @@ class SquatStateMachine(
         val leftAnkle = landmarks[PoseLandmarkIndex.LEFT_ANKLE]
         val rightAnkle = landmarks[PoseLandmarkIndex.RIGHT_ANKLE]
 
-        val isLeftLegVisible = leftHip != null && leftKnee != null && leftAnkle != null &&
-                leftHip.visibility >= minVisibilityThreshold &&
-                leftKnee.visibility >= minVisibilityThreshold &&
-                leftAnkle.visibility >= minVisibilityThreshold
+        val leftLegVis = if (leftHip != null && leftKnee != null && leftAnkle != null) {
+            (leftHip.visibility + leftKnee.visibility + leftAnkle.visibility) / 3.0f
+        } else 0f
 
-        val isRightLegVisible = rightHip != null && rightKnee != null && rightAnkle != null &&
-                rightHip.visibility >= minVisibilityThreshold &&
-                rightKnee.visibility >= minVisibilityThreshold &&
-                rightAnkle.visibility >= minVisibilityThreshold
+        val rightLegVis = if (rightHip != null && rightKnee != null && rightAnkle != null) {
+            (rightHip.visibility + rightKnee.visibility + rightAnkle.visibility) / 3.0f
+        } else 0f
 
-        if (!isLeftLegVisible && !isRightLegVisible) {
+        val leftAngle = if (leftLegVis > 0f) {
+            AngleCalculator.calculateAngle(leftHip!!, leftKnee!!, leftAnkle!!)
+        } else 0f
+
+        val rightAngle = if (rightLegVis > 0f) {
+            AngleCalculator.calculateAngle(rightHip!!, rightKnee!!, rightAnkle!!)
+        } else 0f
+
+        val isLeftLegValid = leftLegVis >= minVisibilityThreshold
+        val isRightLegValid = rightLegVis >= minVisibilityThreshold
+
+        if (!isLeftLegValid && !isRightLegValid) {
             return SquatResult(
                 state = state,
                 repCount = repCount,
-                feedback = "Keep lower body visible",
+                feedback = "Keep lower body visible in frame",
                 isRepCounted = false,
-                currentKneeAngle = 0f,
+                currentKneeAngle = smoothedAngle,
+                leftKneeAngle = leftAngle,
+                rightKneeAngle = rightAngle,
+                confidence = maxOf(leftLegVis, rightLegVis),
+                activeSideText = "NO LEG VISIBLE",
                 isBodyVisible = false
             )
         }
 
-        val rawAngle = when {
-            isLeftLegVisible && isRightLegVisible -> {
-                val leftAngle = AngleCalculator.calculateAngle(leftHip!!, leftKnee!!, leftAnkle!!)
-                val rightAngle = AngleCalculator.calculateAngle(rightHip!!, rightKnee!!, rightAnkle!!)
-                (leftAngle + rightAngle) / 2.0f
-            }
-            isLeftLegVisible -> AngleCalculator.calculateAngle(leftHip!!, leftKnee!!, leftAnkle!!)
-            else -> AngleCalculator.calculateAngle(rightHip!!, rightKnee!!, rightAnkle!!)
+        // Choose better-visible leg
+        val useLeft = when {
+            isLeftLegValid && isRightLegValid -> leftLegVis >= rightLegVis
+            isLeftLegValid -> true
+            else -> false
         }
 
-        angleHistory.add(rawAngle)
-        if (angleHistory.size > 3) angleHistory.removeAt(0)
-        val smoothedAngle = angleHistory.average().toFloat()
+        val rawAngle = if (useLeft) leftAngle else rightAngle
+        val activeVis = if (useLeft) leftLegVis else rightLegVis
+        val activeSideText = if (useLeft) "LEFT LEG (${(leftLegVis * 100).toInt()}%)" else "RIGHT LEG (${(rightLegVis * 100).toInt()}%)"
+
+        // Light EMA smoothing
+        smoothedAngle = if (smoothedAngle == 0f) rawAngle else 0.65f * smoothedAngle + 0.35f * rawAngle
+
+        // Track hip movement as secondary signal
+        val activeHip = if (useLeft) leftHip!! else rightHip!!
+        val currentHipY = activeHip.y
+        if (baselineHipY == null || state == SquatState.STANDING) {
+            baselineHipY = currentHipY
+        }
+        val hipDrop = currentHipY - (baselineHipY ?: currentHipY)
 
         var feedback = ""
         var isRepCounted = false
 
         when (state) {
             SquatState.STANDING -> {
-                if (smoothedAngle < downThresholdAngle) {
+                val isKneeBent = smoothedAngle <= downThresholdAngle
+                val isHipMovedDown = hipDrop > 0.05f && smoothedAngle <= (downThresholdAngle + 8f)
+
+                if (isKneeBent || isHipMovedDown) {
                     if (currentTimeMs - lastStateChangeTimeMs >= 150L) {
                         state = SquatState.DOWN
                         lastStateChangeTimeMs = currentTimeMs
@@ -94,18 +123,22 @@ class SquatStateMachine(
                 }
             }
             SquatState.DOWN -> {
-                if (smoothedAngle > standingThresholdAngle) {
+                val isKneeExtended = smoothedAngle >= standingThresholdAngle
+                val isHipReturnedUp = hipDrop < 0.02f && smoothedAngle >= (standingThresholdAngle - 8f)
+
+                if (isKneeExtended || isHipReturnedUp) {
                     if (currentTimeMs - lastStateChangeTimeMs >= minRepDurationMs) {
                         state = SquatState.STANDING
                         repCount++
                         isRepCounted = true
                         lastStateChangeTimeMs = currentTimeMs
                         feedback = "Rep counted!"
+                        baselineHipY = currentHipY
                     } else {
                         feedback = "Stand fully"
                     }
                 } else {
-                    feedback = "Squat deeper"
+                    feedback = "Stand back up"
                 }
             }
         }
@@ -116,14 +149,25 @@ class SquatStateMachine(
             feedback = feedback,
             isRepCounted = isRepCounted,
             currentKneeAngle = smoothedAngle,
+            leftKneeAngle = leftAngle,
+            rightKneeAngle = rightAngle,
+            confidence = activeVis,
+            activeSideText = activeSideText,
             isBodyVisible = true
         )
+    }
+
+    fun incrementManualRep() {
+        repCount++
+        state = SquatState.STANDING
+        lastStateChangeTimeMs = System.currentTimeMillis()
     }
 
     fun reset() {
         state = SquatState.STANDING
         repCount = 0
         lastStateChangeTimeMs = 0L
-        angleHistory.clear()
+        smoothedAngle = 0f
+        baselineHipY = null
     }
 }

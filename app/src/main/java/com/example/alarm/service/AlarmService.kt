@@ -8,7 +8,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
-import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
@@ -35,10 +34,23 @@ class AlarmService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
-        if (action == ACTION_STOP_ALARM) {
-            stopAlarm()
-            stopSelf()
-            return START_NOT_STICKY
+        when (action) {
+            ACTION_STOP_ALARM -> {
+                stopAlarm()
+                val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                notificationManager.cancel(NOTIFICATION_ID)
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_PAUSE_ALARM -> {
+                pauseAlarmSoundAndVibration()
+                return START_STICKY
+            }
+            ACTION_RESUME_ALARM -> {
+                startAlarmSoundAndVibration()
+                return START_STICKY
+            }
         }
 
         val alarmId = intent?.getLongExtra(AlarmScheduler.EXTRA_ALARM_ID, -1L) ?: -1L
@@ -58,7 +70,7 @@ class AlarmService : Service() {
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "Full screen alarm notifications for RepRise exercise challenge"
-                setSound(null, null) // Audio managed by MediaPlayer directly
+                setSound(null, null)
                 enableVibration(true)
             }
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -111,18 +123,22 @@ class AlarmService : Service() {
                     prepare()
                     start()
                 }
+            } else if (mediaPlayer?.isPlaying == false) {
+                mediaPlayer?.start()
             }
         } catch (e: Exception) {
             e.printStackTrace()
         }
 
         try {
-            vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val manager = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
-                manager.defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            if (vibrator == null) {
+                vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val manager = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
+                    manager.defaultVibrator
+                } else {
+                    @Suppress("DEPRECATION")
+                    getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+                }
             }
 
             val pattern = longArrayOf(0, 800, 400, 800, 400)
@@ -132,6 +148,22 @@ class AlarmService : Service() {
                 @Suppress("DEPRECATION")
                 vibrator?.vibrate(pattern, 0)
             }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun pauseAlarmSoundAndVibration() {
+        try {
+            mediaPlayer?.apply {
+                if (isPlaying) pause()
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+
+        try {
+            vibrator?.cancel()
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -165,10 +197,26 @@ class AlarmService : Service() {
         const val CHANNEL_ID = "reprise_alarm_channel"
         const val NOTIFICATION_ID = 2001
         const val ACTION_STOP_ALARM = "com.example.action.STOP_ALARM"
+        const val ACTION_PAUSE_ALARM = "com.example.action.PAUSE_ALARM"
+        const val ACTION_RESUME_ALARM = "com.example.action.RESUME_ALARM"
 
         fun stopService(context: Context) {
             val intent = Intent(context, AlarmService::class.java).apply {
                 action = ACTION_STOP_ALARM
+            }
+            context.startService(intent)
+        }
+
+        fun pauseService(context: Context) {
+            val intent = Intent(context, AlarmService::class.java).apply {
+                action = ACTION_PAUSE_ALARM
+            }
+            context.startService(intent)
+        }
+
+        fun resumeService(context: Context) {
+            val intent = Intent(context, AlarmService::class.java).apply {
+                action = ACTION_RESUME_ALARM
             }
             context.startService(intent)
         }

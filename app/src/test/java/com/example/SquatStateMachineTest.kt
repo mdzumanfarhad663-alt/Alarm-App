@@ -14,47 +14,92 @@ class SquatStateMachineTest {
 
     @Before
     fun setUp() {
-        stateMachine = SquatStateMachine(targetReps = 20, minRepDurationMs = 0L)
-    }
-
-    @Test
-    fun testSquatCompleteCycleIncrementsRep() {
-        // 1. Standing legs (~180 degrees knee angle) -> STANDING state
-        val standingLandmarks = createLegLandmarks(kneeX = 0.5f, kneeY = 0.5f)
-        val result1 = stateMachine.processFrame(standingLandmarks, currentTimeMs = 1000L)
-
-        assertEquals(SquatState.STANDING, result1.state)
-        assertEquals(0, result1.repCount)
-
-        // 2. Deep squat (~90 degrees knee angle) -> DOWN state
-        val deepSquatLandmarks = createDeepSquatLandmarks()
-        val result2 = stateMachine.processFrame(deepSquatLandmarks, currentTimeMs = 1200L)
-
-        assertEquals(SquatState.DOWN, result2.state)
-        assertEquals(0, result2.repCount)
-
-        // 3. Return to standing position -> STANDING state & rep incremented!
-        val result3 = stateMachine.processFrame(standingLandmarks, currentTimeMs = 1700L)
-
-        assertEquals(SquatState.STANDING, result3.state)
-        assertEquals(1, result3.repCount)
-        assertTrue(result3.isRepCounted)
-    }
-
-    private fun createLegLandmarks(kneeX: Float, kneeY: Float): Map<Int, Landmark> {
-        return mapOf(
-            PoseLandmarkIndex.LEFT_HIP to Landmark(PoseLandmarkIndex.LEFT_HIP, 0.5f, 0.2f, visibility = 0.9f),
-            PoseLandmarkIndex.LEFT_KNEE to Landmark(PoseLandmarkIndex.LEFT_KNEE, kneeX, kneeY, visibility = 0.9f),
-            PoseLandmarkIndex.LEFT_ANKLE to Landmark(PoseLandmarkIndex.LEFT_ANKLE, 0.5f, 0.8f, visibility = 0.9f)
+        stateMachine = SquatStateMachine(
+            targetReps = 20,
+            standingThresholdAngle = 145.0f,
+            downThresholdAngle = 125.0f,
+            minVisibilityThreshold = 0.40f,
+            minRepDurationMs = 0L
         )
     }
 
-    private fun createDeepSquatLandmarks(): Map<Int, Landmark> {
-        // Hip at (0.5, 0.2), Knee at (0.8, 0.5), Ankle at (0.5, 0.8) -> ~90 degree bend
+    @Test
+    fun testSquatCycle_150_120_150() {
+        val standingFrame = createLegWithAngle(150f)
+        stateMachine.processFrame(standingFrame, 1000L)
+
+        val downFrame = createLegWithAngle(115f)
+        for (i in 1..4) {
+            stateMachine.processFrame(downFrame, 1000L + i * 100)
+        }
+
+        val standingFrame2 = createLegWithAngle(150f)
+        for (i in 1..3) {
+            stateMachine.processFrame(standingFrame2, 1500L + i * 100)
+        }
+        val r3 = stateMachine.processFrame(standingFrame2, 1900L)
+
+        assertEquals(SquatState.STANDING, r3.state)
+        assertEquals(1, r3.repCount)
+        assertTrue(r3.isRepCounted)
+    }
+
+    @Test
+    fun testSquatCycle_160_110_155() {
+        stateMachine.processFrame(createLegWithAngle(160f), 1000L)
+
+        val downFrame = createLegWithAngle(110f)
+        for (i in 1..4) {
+            stateMachine.processFrame(downFrame, 1000L + i * 100)
+        }
+
+        val standingFrame = createLegWithAngle(155f)
+        for (i in 1..3) {
+            stateMachine.processFrame(standingFrame, 1500L + i * 100)
+        }
+        val r3 = stateMachine.processFrame(standingFrame, 1900L)
+
+        assertEquals(1, r3.repCount)
+    }
+
+    @Test
+    fun testSmallKneeMovementDoesNotCount() {
+        stateMachine.processFrame(createLegWithAngle(155f), 1000L)
+        stateMachine.processFrame(createLegWithAngle(140f), 1200L)
+        val r3 = stateMachine.processFrame(createLegWithAngle(155f), 1600L)
+        assertEquals(0, r3.repCount)
+    }
+
+    @Test
+    fun testOneLegPoorlyDetectedUsesBetterLeg() {
+        val leftPoorLeg = mapOf(
+            PoseLandmarkIndex.LEFT_HIP to Landmark(PoseLandmarkIndex.LEFT_HIP, 0.5f, 0.2f, visibility = 0.1f),
+            PoseLandmarkIndex.LEFT_KNEE to Landmark(PoseLandmarkIndex.LEFT_KNEE, 0.5f, 0.5f, visibility = 0.1f),
+            PoseLandmarkIndex.LEFT_ANKLE to Landmark(PoseLandmarkIndex.LEFT_ANKLE, 0.5f, 0.8f, visibility = 0.1f),
+
+            PoseLandmarkIndex.RIGHT_HIP to Landmark(PoseLandmarkIndex.RIGHT_HIP, 0.5f, 0.2f, visibility = 0.8f),
+            PoseLandmarkIndex.RIGHT_KNEE to Landmark(PoseLandmarkIndex.RIGHT_KNEE, 0.5f, 0.5f, visibility = 0.8f),
+            PoseLandmarkIndex.RIGHT_ANKLE to Landmark(PoseLandmarkIndex.RIGHT_ANKLE, 0.5f, 0.8f, visibility = 0.8f)
+        )
+
+        val res = stateMachine.processFrame(leftPoorLeg, 1000L)
+        assertTrue(res.isBodyVisible)
+        assertTrue(res.activeSideText.contains("RIGHT LEG"))
+    }
+
+    private fun createLegWithAngle(angleDeg: Float): Map<Int, Landmark> {
+        val rad = Math.toRadians((180.0 - angleDeg.toDouble()))
+        val ankleX = (0.5 + 0.3 * Math.cos(rad)).toFloat()
+        val ankleY = (0.5 + 0.3 * Math.sin(rad)).toFloat()
+
+        val hip = Landmark(PoseLandmarkIndex.LEFT_HIP, 0.2f, 0.5f, visibility = 0.9f)
+        val knee = Landmark(PoseLandmarkIndex.LEFT_KNEE, 0.5f, 0.5f, visibility = 0.9f)
+        val ankle = Landmark(PoseLandmarkIndex.LEFT_ANKLE, ankleX, ankleY, visibility = 0.9f)
+
         return mapOf(
-            PoseLandmarkIndex.LEFT_HIP to Landmark(PoseLandmarkIndex.LEFT_HIP, 0.5f, 0.2f, visibility = 0.9f),
-            PoseLandmarkIndex.LEFT_KNEE to Landmark(PoseLandmarkIndex.LEFT_KNEE, 0.8f, 0.5f, visibility = 0.9f),
-            PoseLandmarkIndex.LEFT_ANKLE to Landmark(PoseLandmarkIndex.LEFT_ANKLE, 0.5f, 0.8f, visibility = 0.9f)
+            PoseLandmarkIndex.LEFT_HIP to hip,
+            PoseLandmarkIndex.LEFT_KNEE to knee,
+            PoseLandmarkIndex.LEFT_ANKLE to ankle
         )
     }
 }

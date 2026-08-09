@@ -1,5 +1,6 @@
 package com.example.ui.screens.alarm_ring
 
+import android.app.NotificationManager
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
@@ -9,6 +10,7 @@ import com.example.alarm.service.AlarmService
 import com.example.data.model.AlarmHistoryItem
 import com.example.data.model.AlarmItem
 import com.example.data.model.ExerciseType
+import com.example.data.preferences.AppSettings
 import com.example.data.repository.AlarmRepository
 import com.example.data.repository.HistoryRepository
 import com.example.pose.PoseLandmarkProcessor
@@ -38,11 +40,20 @@ data class AlarmRingingUiState(
     val currentStepIndex: Int = 0,
     val pushupsDone: Int = 0,
     val squatsDone: Int = 0,
-    val feedbackMessage: String = "Position your whole body in camera frame",
+    val feedbackMessage: String = "Place phone sideways so your body is visible",
     val currentAngle: Float = 0f,
+    val leftAngle: Float = 0f,
+    val rightAngle: Float = 0f,
+    val confidence: Float = 0f,
+    val activeSideText: String = "",
+    val stateText: String = "READY",
+    val isPoseDetected: Boolean = false,
     val landmarks: Map<Int, Landmark> = emptyMap(),
     val durationSeconds: Long = 0L,
-    val isFrontCamera: Boolean = true
+    val isFrontCamera: Boolean = true,
+    val isTestingMode: Boolean = true,
+    val showDebugOverlay: Boolean = true,
+    val isAlarmPaused: Boolean = false
 )
 
 class AlarmRingingViewModel(
@@ -52,7 +63,13 @@ class AlarmRingingViewModel(
     private val historyRepository: HistoryRepository
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(AlarmRingingUiState())
+    private val appSettings = AppSettings(context)
+    private val _uiState = MutableStateFlow(
+        AlarmRingingUiState(
+            isTestingMode = appSettings.isTestingModeEnabled,
+            showDebugOverlay = appSettings.showDebugOverlay
+        )
+    )
     val uiState: StateFlow<AlarmRingingUiState> = _uiState.asStateFlow()
 
     private var pushUpStateMachine: PushUpStateMachine? = null
@@ -72,7 +89,9 @@ class AlarmRingingViewModel(
             val steps = buildSteps(alarm)
             _uiState.value = _uiState.value.copy(
                 alarmItem = alarm,
-                exerciseSteps = steps
+                exerciseSteps = steps,
+                isTestingMode = appSettings.isTestingModeEnabled,
+                showDebugOverlay = appSettings.showDebugOverlay
             )
 
             initStateMachineForCurrentStep(steps.firstOrNull())
@@ -130,7 +149,13 @@ class AlarmRingingViewModel(
                 landmarks = landmarks,
                 pushupsDone = totalPushups,
                 feedbackMessage = result.feedback,
-                currentAngle = result.currentElbowAngle
+                currentAngle = result.currentElbowAngle,
+                leftAngle = result.leftElbowAngle,
+                rightAngle = result.rightElbowAngle,
+                confidence = result.confidence,
+                activeSideText = result.activeSideText,
+                stateText = result.state.name,
+                isPoseDetected = result.isBodyVisible
             )
 
             if (totalPushups >= currentStep.targetReps) {
@@ -144,7 +169,13 @@ class AlarmRingingViewModel(
                 landmarks = landmarks,
                 squatsDone = totalSquats,
                 feedbackMessage = result.feedback,
-                currentAngle = result.currentKneeAngle
+                currentAngle = result.currentKneeAngle,
+                leftAngle = result.leftKneeAngle,
+                rightAngle = result.rightKneeAngle,
+                confidence = result.confidence,
+                activeSideText = result.activeSideText,
+                stateText = result.state.name,
+                isPoseDetected = result.isBodyVisible
             )
 
             if (totalSquats >= currentStep.targetReps) {
@@ -162,8 +193,46 @@ class AlarmRingingViewModel(
             )
             initStateMachineForCurrentStep(_uiState.value.exerciseSteps[nextIndex])
         } else {
-            // All exercises complete!
             completeChallenge(isSkipped = false)
+        }
+    }
+
+    fun togglePauseAlarm() {
+        val currentPause = _uiState.value.isAlarmPaused
+        if (currentPause) {
+            AlarmService.resumeService(context)
+            _uiState.value = _uiState.value.copy(isAlarmPaused = false)
+        } else {
+            AlarmService.pauseService(context)
+            _uiState.value = _uiState.value.copy(isAlarmPaused = true)
+        }
+    }
+
+    fun stopTestAlarm(onDismiss: () -> Unit) {
+        AlarmService.stopService(context)
+        val notifManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        notifManager.cancel(AlarmService.NOTIFICATION_ID)
+        onDismiss()
+    }
+
+    fun addTestRep() {
+        val state = _uiState.value
+        val currentStep = state.exerciseSteps.getOrNull(state.currentStepIndex) ?: return
+
+        if (currentStep.type == ExerciseType.PUSHUPS_ONLY) {
+            pushUpStateMachine?.incrementManualRep()
+            val total = pushUpStateMachine?.repCount ?: (state.pushupsDone + 1)
+            _uiState.value = _uiState.value.copy(pushupsDone = total)
+            if (total >= currentStep.targetReps) {
+                advanceStepOrFinish()
+            }
+        } else {
+            squatStateMachine?.incrementManualRep()
+            val total = squatStateMachine?.repCount ?: (state.squatsDone + 1)
+            _uiState.value = _uiState.value.copy(squatsDone = total)
+            if (total >= currentStep.targetReps) {
+                advanceStepOrFinish()
+            }
         }
     }
 
@@ -180,10 +249,8 @@ class AlarmRingingViewModel(
             durationSeconds = durationSec
         )
 
-        // Stop Alarm Service immediately
         AlarmService.stopService(context)
 
-        // Record history
         viewModelScope.launch {
             historyRepository.recordCompletion(
                 AlarmHistoryItem(

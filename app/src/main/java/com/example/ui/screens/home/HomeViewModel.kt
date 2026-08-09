@@ -9,6 +9,7 @@ import com.example.data.model.AlarmHistoryItem
 import com.example.data.model.AlarmItem
 import com.example.data.repository.AlarmRepository
 import com.example.data.repository.HistoryRepository
+import com.example.data.preferences.AppSettings
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -19,21 +20,30 @@ data class HomeUiState(
     val totalPushups: Int = 0,
     val totalSquats: Int = 0,
     val currentStreak: Int = 0,
-    val history: List<AlarmHistoryItem> = emptyList()
+    val history: List<AlarmHistoryItem> = emptyList(),
+    val isTestingMode: Boolean = true,
+    val showDebugOverlay: Boolean = true
 )
 
 class HomeViewModel(
+    private val context: Context,
     private val alarmRepository: AlarmRepository,
     private val historyRepository: HistoryRepository,
     private val alarmScheduler: AlarmScheduler
 ) : ViewModel() {
 
+    private val appSettings = AppSettings(context)
+    private val _settingsState = MutableStateFlow(
+        Pair(appSettings.isTestingModeEnabled, appSettings.showDebugOverlay)
+    )
+
     val uiState: StateFlow<HomeUiState> = combine(
         alarmRepository.allAlarms,
         historyRepository.allHistory,
         historyRepository.totalPushups,
-        historyRepository.totalSquats
-    ) { alarms, history, totalP, totalS ->
+        historyRepository.totalSquats,
+        _settingsState
+    ) { alarms, history, totalP, totalS, settings ->
         val enabledAlarms = alarms.filter { it.isEnabled }
         val nextAlarm = enabledAlarms.minByOrNull {
             val trigger = AlarmScheduler.calculateNextTriggerTimeMs(it.hour, it.minute, it.repeatDays)
@@ -59,13 +69,25 @@ class HomeViewModel(
             totalPushups = totalP ?: 0,
             totalSquats = totalS ?: 0,
             currentStreak = streak,
-            history = history
+            history = history,
+            isTestingMode = settings.first,
+            showDebugOverlay = settings.second
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = HomeUiState()
     )
+
+    fun setTestingMode(enabled: Boolean) {
+        appSettings.isTestingModeEnabled = enabled
+        _settingsState.value = _settingsState.value.copy(first = enabled)
+    }
+
+    fun setShowDebugOverlay(enabled: Boolean) {
+        appSettings.showDebugOverlay = enabled
+        _settingsState.value = _settingsState.value.copy(second = enabled)
+    }
 
     fun toggleAlarm(alarm: AlarmItem, isEnabled: Boolean) {
         viewModelScope.launch {
@@ -100,7 +122,7 @@ class HomeViewModel(
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return HomeViewModel(alarmRepository, historyRepository, AlarmScheduler(context)) as T
+            return HomeViewModel(context, alarmRepository, historyRepository, AlarmScheduler(context)) as T
         }
     }
 }

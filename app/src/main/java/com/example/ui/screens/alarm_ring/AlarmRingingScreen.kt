@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +62,9 @@ fun AlarmRingingScreen(
                     uiState = uiState,
                     onFrameAvailable = { bitmap, ts -> viewModel.processCameraFrame(bitmap, ts) },
                     onToggleCamera = { viewModel.toggleCameraLens() },
+                    onPauseToggle = { viewModel.togglePauseAlarm() },
+                    onStopTestAlarm = { viewModel.stopTestAlarm(onDismissActivity) },
+                    onAddTestRep = { viewModel.addTestRep() },
                     onEmergencyEscape = { viewModel.executeEmergencyEscape() }
                 )
             }
@@ -204,8 +208,13 @@ fun ExerciseCameraStage(
     uiState: AlarmRingingUiState,
     onFrameAvailable: (android.graphics.Bitmap, Long) -> Unit,
     onToggleCamera: () -> Unit,
+    onPauseToggle: () -> Unit,
+    onStopTestAlarm: () -> Unit,
+    onAddTestRep: () -> Unit,
     onEmergencyEscape: () -> Unit
 ) {
+    var showStopConfirmationDialog by remember { mutableStateOf(false) }
+
     val currentStep = uiState.exerciseSteps.getOrNull(uiState.currentStepIndex)
     val exerciseName = when (currentStep?.type) {
         ExerciseType.PUSHUPS_ONLY -> "PUSH-UPS"
@@ -217,6 +226,29 @@ fun ExerciseCameraStage(
     val targetReps = currentStep?.targetReps ?: 20
     val progressFraction = (currentDone.toFloat() / targetReps.toFloat()).coerceIn(0f, 1f)
 
+    if (showStopConfirmationDialog) {
+        AlertDialog(
+            onDismissRequest = { showStopConfirmationDialog = false },
+            title = { Text("Stop this test alarm?") },
+            text = { Text("This will stop sound/vibration and close the challenge screen without deleting the alarm schedule.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showStopConfirmationDialog = false
+                        onStopTestAlarm()
+                    }
+                ) {
+                    Text("STOP ALARM", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStopConfirmationDialog = false }) {
+                    Text("CANCEL")
+                }
+            }
+        )
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         // Camera Preview
         CameraPreview(
@@ -225,9 +257,19 @@ fun ExerciseCameraStage(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Pose Overlay
+        // Pose Overlay with Debug details
         PoseOverlay(
             landmarks = uiState.landmarks,
+            showDebugOverlay = uiState.isTestingMode && uiState.showDebugOverlay,
+            isPoseDetected = uiState.isPoseDetected,
+            leftAngle = uiState.leftAngle,
+            rightAngle = uiState.rightAngle,
+            stateText = uiState.stateText,
+            repCount = currentDone,
+            targetReps = targetReps,
+            confidence = uiState.confidence,
+            activeSideText = uiState.activeSideText,
+            exerciseType = exerciseName,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -236,9 +278,9 @@ fun ExerciseCameraStage(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .padding(20.dp)
+                .padding(16.dp)
                 .background(DarkBackground.copy(alpha = 0.85f), RoundedCornerShape(20.dp))
-                .padding(20.dp),
+                .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(
@@ -249,13 +291,13 @@ fun ExerciseCameraStage(
                 Column {
                     Text(
                         text = exerciseName,
-                        fontSize = 24.sp,
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
                         color = NeonCyan
                     )
                     Text(
                         text = "$currentDone / $targetReps REPS",
-                        fontSize = 32.sp,
+                        fontSize = 28.sp,
                         fontWeight = FontWeight.Bold,
                         color = NeonOrange
                     )
@@ -264,7 +306,7 @@ fun ExerciseCameraStage(
                 IconButton(
                     onClick = onToggleCamera,
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                 ) {
@@ -276,34 +318,81 @@ fun ExerciseCameraStage(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             // Progress Bar
             LinearProgressIndicator(
                 progress = { progressFraction },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(12.dp)
-                    .clip(RoundedCornerShape(6.dp)),
+                    .height(10.dp)
+                    .clip(RoundedCornerShape(5.dp)),
                 color = NeonOrange,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Text(
                 text = uiState.feedbackMessage,
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
+
+            // Developer / Testing Mode controls bar
+            if (uiState.isTestingMode) {
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = onPauseToggle,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (uiState.isAlarmPaused) SuccessGreen else MaterialTheme.colorScheme.surfaceVariant
+                        ),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Text(
+                            text = if (uiState.isAlarmPaused) "RESUME ALARM" else "PAUSE ALARM",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (uiState.isAlarmPaused) DarkBackground else Color.White
+                        )
+                    }
+
+                    Button(
+                        onClick = { showStopConfirmationDialog = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Text("STOP TEST ALARM", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    Button(
+                        onClick = onAddTestRep,
+                        colors = ButtonDefaults.buttonColors(containerColor = NeonOrange),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Text("TEST +1 REP", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
         }
 
         // Bottom Emergency Escape
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 32.dp)
+                .padding(bottom = 24.dp)
         ) {
             EmergencyHoldButton(onHoldComplete = onEmergencyEscape)
         }
