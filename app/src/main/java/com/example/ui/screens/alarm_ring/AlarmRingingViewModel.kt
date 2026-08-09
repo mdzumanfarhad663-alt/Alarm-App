@@ -98,26 +98,15 @@ class AlarmRingingViewModel(
             val alarm = alarmRepository.getAlarmById(alarmId) ?: AlarmItem(label = "Morning Alarm")
             val steps = buildSteps(alarm)
             
-            val initialStage = if (alarm.missionType == MissionType.WALKING) {
-                RingStage.WALKING_ACTIVE
-            } else {
-                RingStage.WAKE_PROMPT
-            }
-
             _uiState.value = _uiState.value.copy(
                 alarmItem = alarm,
-                missionType = alarm.missionType,
-                stage = initialStage,
-                exerciseSteps = steps,
-                isTestingMode = appSettings.isTestingModeEnabled,
-                showDebugOverlay = appSettings.showDebugOverlay
+                missionType = MissionType.WALKING,
+                stage = RingStage.WALKING_ACTIVE,
+                isTestingMode = false,
+                showDebugOverlay = false
             )
 
-            if (alarm.missionType == MissionType.WALKING) {
-                setupWalkingMission(alarm)
-            } else {
-                setupExerciseMission(steps)
-            }
+            setupWalkingMission(alarm)
         }
     }
 

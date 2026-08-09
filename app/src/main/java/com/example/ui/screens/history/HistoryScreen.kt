@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Timer
@@ -86,27 +87,16 @@ fun HistoryScreen(
                 }
             }
 
-            // Reps Row
+            // Total Steps Row
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    StatMetricCard(
-                        title = "Total Push-ups",
-                        value = "${uiState.totalPushups}",
-                        icon = Icons.Default.FitnessCenter,
-                        accentColor = NeonOrange,
-                        modifier = Modifier.weight(1f)
-                    )
-                    StatMetricCard(
-                        title = "Total Squats",
-                        value = "${uiState.totalSquats}",
-                        icon = Icons.Default.FitnessCenter,
-                        accentColor = NeonCyan,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                val formattedTotalSteps = java.text.NumberFormat.getInstance().format(uiState.totalSteps)
+                StatMetricCard(
+                    title = "TOTAL STEPS COMPLETED",
+                    value = formattedTotalSteps,
+                    icon = androidx.compose.material.icons.Icons.Default.DirectionsWalk,
+                    accentColor = NeonCyan,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             // History Log List
@@ -207,9 +197,9 @@ fun HistoryLogCard(historyItem: AlarmHistoryItem) {
                         color = MaterialTheme.colorScheme.error
                     )
                 } else {
-                    val repsText = "${historyItem.pushupsCompleted} Push / ${historyItem.squatsCompleted} Squat"
+                    val stepsText = "${historyItem.stepsCompleted} Steps"
                     Text(
-                        text = repsText,
+                        text = stepsText,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = NeonCyan

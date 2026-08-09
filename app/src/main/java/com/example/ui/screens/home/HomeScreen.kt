@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.LocalFireDepartment
@@ -148,25 +149,14 @@ fun HomeScreen(
 
             // Quick Stats Row
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    StatMetricCard(
-                        title = "Total Push-ups",
-                        value = "${uiState.totalPushups}",
-                        icon = Icons.Default.FitnessCenter,
-                        accentColor = NeonOrange,
-                        modifier = Modifier.weight(1f)
-                    )
-                    StatMetricCard(
-                        title = "Total Squats",
-                        value = "${uiState.totalSquats}",
-                        icon = Icons.Default.FitnessCenter,
-                        accentColor = NeonCyan,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                val formattedSteps = java.text.NumberFormat.getInstance().format(uiState.totalSteps)
+                StatMetricCard(
+                    title = "TOTAL STEPS",
+                    value = formattedSteps,
+                    icon = Icons.Default.DirectionsWalk,
+                    accentColor = NeonCyan,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             // Your Alarms Section Title
@@ -225,80 +215,6 @@ fun HomeScreen(
                     )
                 }
             }
-
-            // Developer Testing Settings Section
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 16.dp),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "DEVELOPER / TESTING MODE",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp,
-                            color = NeonOrange
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Testing Mode",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Shows pause/stop/manual rep buttons during alarm",
-                                    fontSize = 12.sp,
-                                    color = TextSecondary
-                                )
-                            }
-                            Switch(
-                                checked = uiState.isTestingMode,
-                                onCheckedChange = { viewModel.setTestingMode(it) }
-                            )
-                        }
-
-                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Show Detection Debug Info",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Displays pose detected, angles, state & confidence overlay",
-                                    fontSize = 12.sp,
-                                    color = TextSecondary
-                                )
-                            }
-                            Switch(
-                                checked = uiState.showDebugOverlay,
-                                onCheckedChange = { viewModel.setShowDebugOverlay(it) }
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 }
@@ -353,15 +269,7 @@ fun NextAlarmCard(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
-                        val challengeText = if (nextAlarm.missionType == com.example.data.model.MissionType.WALKING) {
-                            "Walking (${nextAlarm.targetSteps} Steps)"
-                        } else {
-                            when (nextAlarm.exerciseType) {
-                                ExerciseType.PUSHUPS_ONLY -> "${nextAlarm.pushupTarget} Push-ups"
-                                ExerciseType.SQUATS_ONLY -> "${nextAlarm.squatTarget} Squats"
-                                ExerciseType.PUSHUPS_AND_SQUATS -> "${nextAlarm.pushupTarget} Push + ${nextAlarm.squatTarget} Squat"
-                            }
-                        }
+                        val challengeText = "Walking (${nextAlarm.targetSteps} Steps)"
                         Text(
                             text = challengeText,
                             fontSize = 13.sp,

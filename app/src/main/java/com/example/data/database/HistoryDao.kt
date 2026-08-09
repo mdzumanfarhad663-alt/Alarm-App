@@ -12,6 +12,9 @@ interface HistoryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertHistory(historyItem: AlarmHistoryItem): Long
 
+    @Query("SELECT SUM(stepsCompleted) FROM alarm_history WHERE isSkipped = 0")
+    fun getTotalSteps(): Flow<Int?>
+
     @Query("SELECT SUM(pushupsCompleted) FROM alarm_history WHERE isSkipped = 0")
     fun getTotalPushups(): Flow<Int?>
 

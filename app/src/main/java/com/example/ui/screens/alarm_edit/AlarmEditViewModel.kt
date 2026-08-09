@@ -92,7 +92,7 @@ class AlarmEditViewModel(
     }
 
     fun updateTargetSteps(steps: Int) {
-        _uiState.value = _uiState.value.copy(targetSteps = steps.coerceIn(10, 500))
+        _uiState.value = _uiState.value.copy(targetSteps = steps.coerceIn(10, 5000))
     }
 
     fun updateStopInactivityTimeoutSec(sec: Int) {

@@ -17,12 +17,9 @@ data class HomeUiState(
     val alarms: List<AlarmItem> = emptyList(),
     val nextAlarm: AlarmItem? = null,
     val timeRemainingText: String = "",
-    val totalPushups: Int = 0,
-    val totalSquats: Int = 0,
+    val totalSteps: Int = 0,
     val currentStreak: Int = 0,
-    val history: List<AlarmHistoryItem> = emptyList(),
-    val isTestingMode: Boolean = true,
-    val showDebugOverlay: Boolean = true
+    val history: List<AlarmHistoryItem> = emptyList()
 )
 
 class HomeViewModel(
@@ -32,18 +29,11 @@ class HomeViewModel(
     private val alarmScheduler: AlarmScheduler
 ) : ViewModel() {
 
-    private val appSettings = AppSettings(context)
-    private val _settingsState = MutableStateFlow(
-        Pair(appSettings.isTestingModeEnabled, appSettings.showDebugOverlay)
-    )
-
     val uiState: StateFlow<HomeUiState> = combine(
         alarmRepository.allAlarms,
         historyRepository.allHistory,
-        historyRepository.totalPushups,
-        historyRepository.totalSquats,
-        _settingsState
-    ) { alarms, history, totalP, totalS, settings ->
+        historyRepository.totalSteps
+    ) { alarms, history, totalS ->
         val enabledAlarms = alarms.filter { it.isEnabled }
         val nextAlarm = enabledAlarms.minByOrNull {
             val trigger = AlarmScheduler.calculateNextTriggerTimeMs(it.hour, it.minute, it.repeatDays)
@@ -66,28 +56,15 @@ class HomeViewModel(
             alarms = alarms,
             nextAlarm = nextAlarm,
             timeRemainingText = timeRemaining,
-            totalPushups = totalP ?: 0,
-            totalSquats = totalS ?: 0,
+            totalSteps = totalS ?: 0,
             currentStreak = streak,
-            history = history,
-            isTestingMode = settings.first,
-            showDebugOverlay = settings.second
+            history = history
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = HomeUiState()
     )
-
-    fun setTestingMode(enabled: Boolean) {
-        appSettings.isTestingModeEnabled = enabled
-        _settingsState.value = _settingsState.value.copy(first = enabled)
-    }
-
-    fun setShowDebugOverlay(enabled: Boolean) {
-        appSettings.showDebugOverlay = enabled
-        _settingsState.value = _settingsState.value.copy(second = enabled)
-    }
 
     fun toggleAlarm(alarm: AlarmItem, isEnabled: Boolean) {
         viewModelScope.launch {

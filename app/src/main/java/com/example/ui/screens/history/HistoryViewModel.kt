@@ -12,8 +12,7 @@ import kotlinx.coroutines.flow.stateIn
 
 data class HistoryUiState(
     val history: List<AlarmHistoryItem> = emptyList(),
-    val totalPushups: Int = 0,
-    val totalSquats: Int = 0,
+    val totalSteps: Int = 0,
     val currentStreak: Int = 0,
     val longestStreak: Int = 0,
     val averageDurationSeconds: Float = 0f
@@ -25,15 +24,13 @@ class HistoryViewModel(
 
     val uiState: StateFlow<HistoryUiState> = combine(
         historyRepository.allHistory,
-        historyRepository.totalPushups,
-        historyRepository.totalSquats,
+        historyRepository.totalSteps,
         historyRepository.averageDurationSeconds
-    ) { historyList, totalP, totalS, avgDuration ->
+    ) { historyList, totalS, avgDuration ->
         val currentStreak = calculateStreak(historyList)
         HistoryUiState(
             history = historyList,
-            totalPushups = totalP ?: 0,
-            totalSquats = totalS ?: 0,
+            totalSteps = totalS ?: 0,
             currentStreak = currentStreak,
             longestStreak = maxOf(currentStreak, historyList.size),
             averageDurationSeconds = avgDuration ?: 0f
