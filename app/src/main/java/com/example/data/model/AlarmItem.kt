@@ -11,7 +11,10 @@ data class AlarmItem(
     val minute: Int = 0,
     val isEnabled: Boolean = true,
     val repeatDays: List<Int> = listOf(1, 2, 3, 4, 5), // 1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat, 7=Sun
-    val label: String = "Morning Workout",
+    val label: String = "Morning Alarm",
+    val missionType: MissionType = MissionType.WALKING,
+    val targetSteps: Int = 100,
+    val stopInactivityTimeoutSec: Int = 4,
     val exerciseType: ExerciseType = ExerciseType.PUSHUPS_AND_SQUATS,
     val pushupTarget: Int = 20,
     val squatTarget: Int = 20,

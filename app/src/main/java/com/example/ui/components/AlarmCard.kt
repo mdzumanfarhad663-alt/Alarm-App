@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.*
@@ -19,6 +20,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AlarmItem
 import com.example.data.model.ExerciseType
+import com.example.data.model.MissionType
+import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonOrange
 import com.example.ui.theme.TextSecondary
 import java.util.Locale
@@ -122,7 +125,7 @@ fun AlarmCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Exercise challenge summary chip
+            // Mission summary chip
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -132,22 +135,31 @@ fun AlarmCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val icon = if (alarm.missionType == MissionType.WALKING) Icons.Default.DirectionsWalk else Icons.Default.FitnessCenter
+                    val iconTint = if (alarm.missionType == MissionType.WALKING) NeonCyan else NeonOrange
+
                     Icon(
-                        imageVector = Icons.Default.FitnessCenter,
+                        imageVector = icon,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
+                        tint = iconTint,
                         modifier = Modifier.size(18.dp)
                     )
-                    val challengeText = when (alarm.exerciseType) {
-                        ExerciseType.PUSHUPS_ONLY -> "${alarm.pushupTarget} Push-ups"
-                        ExerciseType.SQUATS_ONLY -> "${alarm.squatTarget} Squats"
-                        ExerciseType.PUSHUPS_AND_SQUATS -> "${alarm.pushupTarget} Push-ups + ${alarm.squatTarget} Squats"
+
+                    val missionText = if (alarm.missionType == MissionType.WALKING) {
+                        "Walking (${alarm.targetSteps} Steps)"
+                    } else {
+                        when (alarm.exerciseType) {
+                            ExerciseType.PUSHUPS_ONLY -> "${alarm.pushupTarget} Push-ups"
+                            ExerciseType.SQUATS_ONLY -> "${alarm.squatTarget} Squats"
+                            ExerciseType.PUSHUPS_AND_SQUATS -> "${alarm.pushupTarget} Push + ${alarm.squatTarget} Squat"
+                        }
                     }
+
                     Text(
-                        text = challengeText,
+                        text = missionText,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.secondary
+                        color = iconTint
                     )
                 }
 

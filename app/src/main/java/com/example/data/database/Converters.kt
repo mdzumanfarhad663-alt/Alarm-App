@@ -2,8 +2,23 @@ package com.example.data.database
 
 import androidx.room.TypeConverter
 import com.example.data.model.ExerciseType
+import com.example.data.model.MissionType
 
 class Converters {
+    @TypeConverter
+    fun fromMissionType(type: MissionType?): String {
+        return type?.name ?: MissionType.WALKING.name
+    }
+
+    @TypeConverter
+    fun toMissionType(data: String?): MissionType {
+        if (data.isNullOrEmpty()) return MissionType.WALKING
+        return try {
+            MissionType.valueOf(data)
+        } catch (e: Exception) {
+            MissionType.WALKING
+        }
+    }
     @TypeConverter
     fun fromRepeatDays(days: List<Int>?): String {
         return days?.joinToString(",") ?: ""

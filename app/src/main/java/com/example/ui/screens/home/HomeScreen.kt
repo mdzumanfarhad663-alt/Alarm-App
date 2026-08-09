@@ -353,10 +353,14 @@ fun NextAlarmCard(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
-                        val challengeText = when (nextAlarm.exerciseType) {
-                            ExerciseType.PUSHUPS_ONLY -> "${nextAlarm.pushupTarget} Push-ups"
-                            ExerciseType.SQUATS_ONLY -> "${nextAlarm.squatTarget} Squats"
-                            ExerciseType.PUSHUPS_AND_SQUATS -> "${nextAlarm.pushupTarget} Push + ${nextAlarm.squatTarget} Squat"
+                        val challengeText = if (nextAlarm.missionType == com.example.data.model.MissionType.WALKING) {
+                            "Walking (${nextAlarm.targetSteps} Steps)"
+                        } else {
+                            when (nextAlarm.exerciseType) {
+                                ExerciseType.PUSHUPS_ONLY -> "${nextAlarm.pushupTarget} Push-ups"
+                                ExerciseType.SQUATS_ONLY -> "${nextAlarm.squatTarget} Squats"
+                                ExerciseType.PUSHUPS_AND_SQUATS -> "${nextAlarm.pushupTarget} Push + ${nextAlarm.squatTarget} Squat"
+                            }
                         }
                         Text(
                             text = challengeText,

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.alarm.AlarmScheduler
 import com.example.data.model.AlarmItem
 import com.example.data.model.ExerciseType
+import com.example.data.model.MissionType
 import com.example.data.repository.AlarmRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,8 +18,11 @@ data class AlarmEditUiState(
     val alarmId: Long = 0L,
     val hour: Int = 7,
     val minute: Int = 0,
-    val label: String = "Morning Warrior",
+    val label: String = "Morning Alarm",
     val repeatDays: List<Int> = listOf(1, 2, 3, 4, 5),
+    val missionType: MissionType = MissionType.WALKING,
+    val targetSteps: Int = 100,
+    val stopInactivityTimeoutSec: Int = 4,
     val exerciseType: ExerciseType = ExerciseType.PUSHUPS_AND_SQUATS,
     val pushupTarget: Int = 20,
     val squatTarget: Int = 20,
@@ -49,6 +53,9 @@ class AlarmEditViewModel(
                         minute = it.minute,
                         label = it.label,
                         repeatDays = it.repeatDays,
+                        missionType = it.missionType,
+                        targetSteps = it.targetSteps,
+                        stopInactivityTimeoutSec = it.stopInactivityTimeoutSec,
                         exerciseType = it.exerciseType,
                         pushupTarget = it.pushupTarget,
                         squatTarget = it.squatTarget,
@@ -78,6 +85,18 @@ class AlarmEditViewModel(
             currentDays.add(day)
         }
         _uiState.value = _uiState.value.copy(repeatDays = currentDays.sorted())
+    }
+
+    fun updateMissionType(type: MissionType) {
+        _uiState.value = _uiState.value.copy(missionType = type)
+    }
+
+    fun updateTargetSteps(steps: Int) {
+        _uiState.value = _uiState.value.copy(targetSteps = steps.coerceIn(10, 500))
+    }
+
+    fun updateStopInactivityTimeoutSec(sec: Int) {
+        _uiState.value = _uiState.value.copy(stopInactivityTimeoutSec = sec.coerceIn(2, 10))
     }
 
     fun updateExerciseType(type: ExerciseType) {
@@ -110,6 +129,9 @@ class AlarmEditViewModel(
                 isEnabled = true,
                 repeatDays = state.repeatDays,
                 label = state.label,
+                missionType = state.missionType,
+                targetSteps = state.targetSteps,
+                stopInactivityTimeoutSec = state.stopInactivityTimeoutSec,
                 exerciseType = state.exerciseType,
                 pushupTarget = state.pushupTarget,
                 squatTarget = state.squatTarget,

@@ -10,6 +10,7 @@ import com.example.alarm.service.AlarmService
 import com.example.data.model.AlarmHistoryItem
 import com.example.data.model.AlarmItem
 import com.example.data.model.ExerciseType
+import com.example.data.model.MissionType
 import com.example.data.preferences.AppSettings
 import com.example.data.repository.AlarmRepository
 import com.example.data.repository.HistoryRepository
@@ -17,13 +18,22 @@ import com.example.pose.PoseLandmarkProcessor
 import com.example.pose.model.Landmark
 import com.example.pose.pushup.PushUpStateMachine
 import com.example.pose.squat.SquatStateMachine
+import com.example.sensor.walking.AudioAction
+import com.example.sensor.walking.WalkingMissionController
+import com.example.sensor.walking.WalkingMissionUiModel
+import com.example.sensor.walking.WalkingSensorManager
+import com.example.sensor.walking.WalkingState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 enum class RingStage {
     WAKE_PROMPT,
+    WALKING_ACTIVE,
     EXERCISE_CAMERA,
     SUCCESS_SUMMARY
 }
@@ -35,12 +45,14 @@ data class RingExerciseStep(
 
 data class AlarmRingingUiState(
     val alarmItem: AlarmItem? = null,
-    val stage: RingStage = RingStage.WAKE_PROMPT,
+    val missionType: MissionType = MissionType.WALKING,
+    val stage: RingStage = RingStage.WALKING_ACTIVE,
+    val walkingUiModel: WalkingMissionUiModel = WalkingMissionUiModel(),
     val exerciseSteps: List<RingExerciseStep> = emptyList(),
     val currentStepIndex: Int = 0,
     val pushupsDone: Int = 0,
     val squatsDone: Int = 0,
-    val feedbackMessage: String = "Place phone sideways so your body is visible",
+    val feedbackMessage: String = "Keep walking to silence the alarm!",
     val currentAngle: Float = 0f,
     val leftAngle: Float = 0f,
     val rightAngle: Float = 0f,
@@ -72,30 +84,94 @@ class AlarmRingingViewModel(
     )
     val uiState: StateFlow<AlarmRingingUiState> = _uiState.asStateFlow()
 
+    private val walkingController = WalkingMissionController()
+    private val walkingSensorManager = WalkingSensorManager(context, walkingController)
+    private var inactivityTickerJob: Job? = null
+
     private var pushUpStateMachine: PushUpStateMachine? = null
     private var squatStateMachine: SquatStateMachine? = null
     private var landmarkProcessor: PoseLandmarkProcessor? = null
     private var startTimeMs: Long = System.currentTimeMillis()
 
     init {
-        landmarkProcessor = PoseLandmarkProcessor(context).apply {
-            onLandmarksDetected = { landmarks, timestampMs ->
-                handlePoseLandmarks(landmarks, timestampMs)
-            }
-        }
-
         viewModelScope.launch {
             val alarm = alarmRepository.getAlarmById(alarmId) ?: AlarmItem(label = "Morning Alarm")
             val steps = buildSteps(alarm)
+            
+            val initialStage = if (alarm.missionType == MissionType.WALKING) {
+                RingStage.WALKING_ACTIVE
+            } else {
+                RingStage.WAKE_PROMPT
+            }
+
             _uiState.value = _uiState.value.copy(
                 alarmItem = alarm,
+                missionType = alarm.missionType,
+                stage = initialStage,
                 exerciseSteps = steps,
                 isTestingMode = appSettings.isTestingModeEnabled,
                 showDebugOverlay = appSettings.showDebugOverlay
             )
 
-            initStateMachineForCurrentStep(steps.firstOrNull())
+            if (alarm.missionType == MissionType.WALKING) {
+                setupWalkingMission(alarm)
+            } else {
+                setupExerciseMission(steps)
+            }
         }
+    }
+
+    private fun setupWalkingMission(alarm: AlarmItem) {
+        walkingController.startMission(alarm.targetSteps, alarm.stopInactivityTimeoutSec)
+        
+        walkingController.onAudioAction = { action ->
+            when (action) {
+                AudioAction.MUTE -> {
+                    AlarmService.pauseService(context)
+                    _uiState.value = _uiState.value.copy(isAlarmPaused = true)
+                }
+                AudioAction.RESUME -> {
+                    AlarmService.resumeService(context)
+                    _uiState.value = _uiState.value.copy(isAlarmPaused = false)
+                }
+                AudioAction.STOP -> {
+                    AlarmService.stopService(context)
+                    _uiState.value = _uiState.value.copy(isAlarmPaused = true)
+                }
+                AudioAction.PULSE_VIBRATE -> {
+                    AlarmService.pulseVibrate(context)
+                }
+            }
+        }
+
+        walkingController.onProgressUpdated = { model ->
+            _uiState.value = _uiState.value.copy(walkingUiModel = model)
+        }
+
+        walkingController.onStateChanged = { state ->
+            if (state == WalkingState.COMPLETED) {
+                completeChallenge(isSkipped = false)
+            }
+        }
+
+        walkingSensorManager.initAndStartListening()
+
+        inactivityTickerJob?.cancel()
+        inactivityTickerJob = viewModelScope.launch {
+            while (isActive) {
+                delay(400)
+                walkingController.checkInactivityTimeout()
+            }
+        }
+    }
+
+    private fun setupExerciseMission(steps: List<RingExerciseStep>) {
+        landmarkProcessor = PoseLandmarkProcessor(context).apply {
+            onLandmarksDetected = { landmarks, timestampMs ->
+                handlePoseLandmarks(landmarks, timestampMs)
+            }
+        }
+        initStateMachineForCurrentStep(steps.firstOrNull())
     }
 
     private fun buildSteps(alarm: AlarmItem): List<RingExerciseStep> {
@@ -122,7 +198,24 @@ class AlarmRingingViewModel(
 
     fun startChallenge() {
         startTimeMs = System.currentTimeMillis()
-        _uiState.value = _uiState.value.copy(stage = RingStage.EXERCISE_CAMERA)
+        if (_uiState.value.missionType == MissionType.WALKING) {
+            _uiState.value = _uiState.value.copy(stage = RingStage.WALKING_ACTIVE)
+        } else {
+            _uiState.value = _uiState.value.copy(stage = RingStage.EXERCISE_CAMERA)
+        }
+    }
+
+    // Walking Mission Developer Actions
+    fun addTestStep() {
+        walkingController.addTestStep()
+    }
+
+    fun simulateWalking() {
+        walkingController.simulateWalking()
+    }
+
+    fun simulateStopping() {
+        walkingController.simulateStopping()
     }
 
     fun toggleCameraLens() {
@@ -209,6 +302,8 @@ class AlarmRingingViewModel(
     }
 
     fun stopTestAlarm(onDismiss: () -> Unit) {
+        walkingSensorManager.stopListening()
+        inactivityTickerJob?.cancel()
         AlarmService.stopService(context)
         val notifManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notifManager.cancel(AlarmService.NOTIFICATION_ID)
@@ -241,6 +336,9 @@ class AlarmRingingViewModel(
     }
 
     private fun completeChallenge(isSkipped: Boolean) {
+        walkingSensorManager.stopListening()
+        inactivityTickerJob?.cancel()
+
         val durationSec = (System.currentTimeMillis() - startTimeMs) / 1000
         val alarm = _uiState.value.alarmItem
 
@@ -257,6 +355,7 @@ class AlarmRingingViewModel(
                     alarmId = alarm?.id ?: -1L,
                     alarmTitle = alarm?.label ?: "Morning Alarm",
                     scheduledTimeMs = System.currentTimeMillis(),
+                    stepsCompleted = _uiState.value.walkingUiModel.currentSteps,
                     pushupsCompleted = _uiState.value.pushupsDone,
                     squatsCompleted = _uiState.value.squatsDone,
                     durationSeconds = durationSec,
@@ -267,6 +366,8 @@ class AlarmRingingViewModel(
     }
 
     override fun onCleared() {
+        walkingSensorManager.stopListening()
+        inactivityTickerJob?.cancel()
         landmarkProcessor?.close()
         super.onCleared()
     }

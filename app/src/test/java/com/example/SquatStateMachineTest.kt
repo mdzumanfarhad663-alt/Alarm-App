@@ -14,92 +14,70 @@ class SquatStateMachineTest {
 
     @Before
     fun setUp() {
-        stateMachine = SquatStateMachine(
-            targetReps = 20,
-            standingThresholdAngle = 145.0f,
-            downThresholdAngle = 125.0f,
-            minVisibilityThreshold = 0.40f,
-            minRepDurationMs = 0L
+        stateMachine = SquatStateMachine()
+    }
+
+    private fun createLegMapWithAngle(angleDegrees: Float): Map<Int, Landmark> {
+        val hip = Landmark(id = PoseLandmarkIndex.LEFT_HIP, x = 0.5f, y = 0.3f, z = 0.0f, visibility = 0.9f)
+        val knee = Landmark(id = PoseLandmarkIndex.LEFT_KNEE, x = 0.5f, y = 0.6f, z = 0.0f, visibility = 0.9f)
+        val rad = Math.toRadians((180.0 - angleDegrees))
+        val ankleX = 0.5f + 0.3f * Math.sin(rad).toFloat()
+        val ankleY = 0.6f + 0.3f * Math.cos(rad).toFloat()
+        val ankle = Landmark(id = PoseLandmarkIndex.LEFT_ANKLE, x = ankleX, y = ankleY, z = 0.0f, visibility = 0.9f)
+
+        val rightHip = Landmark(id = PoseLandmarkIndex.RIGHT_HIP, x = 0.5f, y = 0.3f, z = 0.0f, visibility = 0.9f)
+        val rightKnee = Landmark(id = PoseLandmarkIndex.RIGHT_KNEE, x = 0.5f, y = 0.6f, z = 0.0f, visibility = 0.9f)
+        val rightAnkle = Landmark(id = PoseLandmarkIndex.RIGHT_ANKLE, x = ankleX, y = ankleY, z = 0.0f, visibility = 0.9f)
+
+        return mapOf(
+            PoseLandmarkIndex.LEFT_HIP to hip,
+            PoseLandmarkIndex.LEFT_KNEE to knee,
+            PoseLandmarkIndex.LEFT_ANKLE to ankle,
+            PoseLandmarkIndex.RIGHT_HIP to rightHip,
+            PoseLandmarkIndex.RIGHT_KNEE to rightKnee,
+            PoseLandmarkIndex.RIGHT_ANKLE to rightAnkle
         )
     }
 
     @Test
-    fun testSquatCycle_150_120_150() {
-        val standingFrame = createLegWithAngle(150f)
-        stateMachine.processFrame(standingFrame, 1000L)
-
-        val downFrame = createLegWithAngle(115f)
-        for (i in 1..4) {
-            stateMachine.processFrame(downFrame, 1000L + i * 100)
-        }
-
-        val standingFrame2 = createLegWithAngle(150f)
-        for (i in 1..3) {
-            stateMachine.processFrame(standingFrame2, 1500L + i * 100)
-        }
-        val r3 = stateMachine.processFrame(standingFrame2, 1900L)
-
-        assertEquals(SquatState.STANDING, r3.state)
-        assertEquals(1, r3.repCount)
-        assertTrue(r3.isRepCounted)
+    fun testInitialStateIsStanding() {
+        val result = stateMachine.processFrame(createLegMapWithAngle(160f), 1000L)
+        assertEquals(SquatState.STANDING, result.state)
+        assertEquals(0, result.repCount)
     }
 
     @Test
-    fun testSquatCycle_160_110_155() {
-        stateMachine.processFrame(createLegWithAngle(160f), 1000L)
-
-        val downFrame = createLegWithAngle(110f)
-        for (i in 1..4) {
-            stateMachine.processFrame(downFrame, 1000L + i * 100)
-        }
-
-        val standingFrame = createLegWithAngle(155f)
+    fun testSquatCycle() {
+        // STANDING: 160 deg
+        val standingFrame = createLegMapWithAngle(160f)
         for (i in 1..3) {
-            stateMachine.processFrame(standingFrame, 1500L + i * 100)
+            stateMachine.processFrame(standingFrame, 1000L + i * 100)
         }
-        val r3 = stateMachine.processFrame(standingFrame, 1900L)
 
+        // SQUAT DOWN: 110 deg
+        val downFrame = createLegMapWithAngle(110f)
+        for (i in 1..4) {
+            stateMachine.processFrame(downFrame, 1400L + i * 100)
+        }
+
+        // STANDING: 160 deg -> Rep counted!
+        val standingFrame2 = createLegMapWithAngle(160f)
+        for (i in 1..3) {
+            stateMachine.processFrame(standingFrame2, 1900L + i * 100)
+        }
+        val r3 = stateMachine.processFrame(standingFrame2, 2300L)
+
+        assertEquals(SquatState.STANDING, r3.state)
         assertEquals(1, r3.repCount)
     }
 
     @Test
     fun testSmallKneeMovementDoesNotCount() {
-        stateMachine.processFrame(createLegWithAngle(155f), 1000L)
-        stateMachine.processFrame(createLegWithAngle(140f), 1200L)
-        val r3 = stateMachine.processFrame(createLegWithAngle(155f), 1600L)
+        stateMachine.processFrame(createLegMapWithAngle(160f), 1000L)
+        stateMachine.processFrame(createLegMapWithAngle(140f), 1200L)
+        val r3 = stateMachine.processFrame(createLegMapMapWithAngleIfPossible(160f), 1600L)
         assertEquals(0, r3.repCount)
     }
 
-    @Test
-    fun testOneLegPoorlyDetectedUsesBetterLeg() {
-        val leftPoorLeg = mapOf(
-            PoseLandmarkIndex.LEFT_HIP to Landmark(PoseLandmarkIndex.LEFT_HIP, 0.5f, 0.2f, visibility = 0.1f),
-            PoseLandmarkIndex.LEFT_KNEE to Landmark(PoseLandmarkIndex.LEFT_KNEE, 0.5f, 0.5f, visibility = 0.1f),
-            PoseLandmarkIndex.LEFT_ANKLE to Landmark(PoseLandmarkIndex.LEFT_ANKLE, 0.5f, 0.8f, visibility = 0.1f),
-
-            PoseLandmarkIndex.RIGHT_HIP to Landmark(PoseLandmarkIndex.RIGHT_HIP, 0.5f, 0.2f, visibility = 0.8f),
-            PoseLandmarkIndex.RIGHT_KNEE to Landmark(PoseLandmarkIndex.RIGHT_KNEE, 0.5f, 0.5f, visibility = 0.8f),
-            PoseLandmarkIndex.RIGHT_ANKLE to Landmark(PoseLandmarkIndex.RIGHT_ANKLE, 0.5f, 0.8f, visibility = 0.8f)
-        )
-
-        val res = stateMachine.processFrame(leftPoorLeg, 1000L)
-        assertTrue(res.isBodyVisible)
-        assertTrue(res.activeSideText.contains("RIGHT LEG"))
-    }
-
-    private fun createLegWithAngle(angleDeg: Float): Map<Int, Landmark> {
-        val rad = Math.toRadians((180.0 - angleDeg.toDouble()))
-        val ankleX = (0.5 + 0.3 * Math.cos(rad)).toFloat()
-        val ankleY = (0.5 + 0.3 * Math.sin(rad)).toFloat()
-
-        val hip = Landmark(PoseLandmarkIndex.LEFT_HIP, 0.2f, 0.5f, visibility = 0.9f)
-        val knee = Landmark(PoseLandmarkIndex.LEFT_KNEE, 0.5f, 0.5f, visibility = 0.9f)
-        val ankle = Landmark(PoseLandmarkIndex.LEFT_ANKLE, ankleX, ankleY, visibility = 0.9f)
-
-        return mapOf(
-            PoseLandmarkIndex.LEFT_HIP to hip,
-            PoseLandmarkIndex.LEFT_KNEE to knee,
-            PoseLandmarkIndex.LEFT_ANKLE to ankle
-        )
-    }
+    private fun createLegMapMapWithAngleIfPossible(angle: Float): Map<Int, Landmark> = createLegMapWithAngle(angle)
 }

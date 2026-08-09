@@ -51,6 +51,10 @@ class AlarmService : Service() {
                 startAlarmSoundAndVibration()
                 return START_STICKY
             }
+            ACTION_PULSE_VIBRATE -> {
+                pulseVibration()
+                return START_STICKY
+            }
         }
 
         val alarmId = intent?.getLongExtra(AlarmScheduler.EXTRA_ALARM_ID, -1L) ?: -1L
@@ -188,6 +192,28 @@ class AlarmService : Service() {
         }
     }
 
+    private fun pulseVibration() {
+        try {
+            if (vibrator == null) {
+                vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val manager = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
+                    manager.defaultVibrator
+                } else {
+                    @Suppress("DEPRECATION")
+                    getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator?.vibrate(VibrationEffect.createOneShot(180, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator?.vibrate(180)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
     override fun onDestroy() {
         stopAlarm()
         super.onDestroy()
@@ -199,6 +225,7 @@ class AlarmService : Service() {
         const val ACTION_STOP_ALARM = "com.example.action.STOP_ALARM"
         const val ACTION_PAUSE_ALARM = "com.example.action.PAUSE_ALARM"
         const val ACTION_RESUME_ALARM = "com.example.action.RESUME_ALARM"
+        const val ACTION_PULSE_VIBRATE = "com.example.action.PULSE_VIBRATE"
 
         fun stopService(context: Context) {
             val intent = Intent(context, AlarmService::class.java).apply {
@@ -217,6 +244,13 @@ class AlarmService : Service() {
         fun resumeService(context: Context) {
             val intent = Intent(context, AlarmService::class.java).apply {
                 action = ACTION_RESUME_ALARM
+            }
+            context.startService(intent)
+        }
+
+        fun pulseVibrate(context: Context) {
+            val intent = Intent(context, AlarmService::class.java).apply {
+                action = ACTION_PULSE_VIBRATE
             }
             context.startService(intent)
         }

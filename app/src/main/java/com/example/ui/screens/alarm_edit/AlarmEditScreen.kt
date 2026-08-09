@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.*
@@ -22,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.ExerciseType
+import com.example.data.model.MissionType
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonOrange
 import com.example.ui.theme.TextSecondary
@@ -123,7 +125,7 @@ fun AlarmEditScreen(
                     value = uiState.label,
                     onValueChange = { viewModel.updateLabel(it) },
                     label = { Text("Alarm Name") },
-                    placeholder = { Text("e.g. Morning Warrior") },
+                    placeholder = { Text("e.g. Morning Alarm") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -181,7 +183,7 @@ fun AlarmEditScreen(
                 }
             }
 
-            // Exercise Challenge Selection
+            // Wake-Up Mission Type Selector
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -190,10 +192,10 @@ fun AlarmEditScreen(
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.FitnessCenter, contentDescription = null, tint = NeonCyan)
+                            Icon(Icons.Default.DirectionsWalk, contentDescription = null, tint = NeonCyan)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Exercise Challenge",
+                                text = "Dismiss Mission Type",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -201,13 +203,13 @@ fun AlarmEditScreen(
                         }
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        ExerciseType.entries.forEach { type ->
-                            val isSelected = uiState.exerciseType == type
+                        MissionType.entries.forEach { mission ->
+                            val isSelected = uiState.missionType == mission
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 4.dp)
-                                    .clickable { viewModel.updateExerciseType(type) },
+                                    .clickable { viewModel.updateMissionType(mission) },
                                 shape = RoundedCornerShape(12.dp),
                                 colors = CardDefaults.cardColors(
                                     containerColor = if (isSelected) MaterialTheme.colorScheme.secondaryContainer
@@ -222,13 +224,13 @@ fun AlarmEditScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = type.displayName,
+                                        text = mission.displayName,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                         color = if (isSelected) NeonCyan else MaterialTheme.colorScheme.onSurface
                                     )
                                     RadioButton(
                                         selected = isSelected,
-                                        onClick = { viewModel.updateExerciseType(type) },
+                                        onClick = { viewModel.updateMissionType(mission) },
                                         colors = RadioButtonDefaults.colors(selectedColor = NeonCyan)
                                     )
                                 }
@@ -238,27 +240,103 @@ fun AlarmEditScreen(
                 }
             }
 
-            // Push-up Target Slider
-            if (uiState.exerciseType == ExerciseType.PUSHUPS_ONLY || uiState.exerciseType == ExerciseType.PUSHUPS_AND_SQUATS) {
+            // Walking Mission Settings
+            if (uiState.missionType == MissionType.WALKING) {
                 item {
-                    TargetSliderCard(
-                        title = "Push-ups Target",
-                        value = uiState.pushupTarget,
-                        accentColor = NeonOrange,
-                        onValueChange = { viewModel.updatePushupTarget(it) }
+                    TargetStepSliderCard(
+                        title = "Target Steps",
+                        value = uiState.targetSteps,
+                        accentColor = NeonCyan,
+                        onValueChange = { viewModel.updateTargetSteps(it) }
+                    )
+                }
+
+                item {
+                    InactivityTimeoutCard(
+                        valueSec = uiState.stopInactivityTimeoutSec,
+                        onValueChange = { viewModel.updateStopInactivityTimeoutSec(it) }
                     )
                 }
             }
 
-            // Squat Target Slider
-            if (uiState.exerciseType == ExerciseType.SQUATS_ONLY || uiState.exerciseType == ExerciseType.PUSHUPS_AND_SQUATS) {
+            // Exercise (Experimental) Settings
+            if (uiState.missionType == MissionType.EXERCISE) {
                 item {
-                    TargetSliderCard(
-                        title = "Squats Target",
-                        value = uiState.squatTarget,
-                        accentColor = NeonCyan,
-                        onValueChange = { viewModel.updateSquatTarget(it) }
-                    )
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.FitnessCenter, contentDescription = null, tint = NeonOrange)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Exercise Challenge (Experimental)",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            ExerciseType.entries.forEach { type ->
+                                val isSelected = uiState.exerciseType == type
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp)
+                                        .clickable { viewModel.updateExerciseType(type) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = if (isSelected) MaterialTheme.colorScheme.secondaryContainer
+                                        else MaterialTheme.colorScheme.surfaceVariant
+                                    )
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(14.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = type.displayName,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (isSelected) NeonOrange else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        RadioButton(
+                                            selected = isSelected,
+                                            onClick = { viewModel.updateExerciseType(type) },
+                                            colors = RadioButtonDefaults.colors(selectedColor = NeonOrange)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (uiState.exerciseType == ExerciseType.PUSHUPS_ONLY || uiState.exerciseType == ExerciseType.PUSHUPS_AND_SQUATS) {
+                    item {
+                        TargetSliderCard(
+                            title = "Push-ups Target",
+                            value = uiState.pushupTarget,
+                            accentColor = NeonOrange,
+                            onValueChange = { viewModel.updatePushupTarget(it) }
+                        )
+                    }
+                }
+
+                if (uiState.exerciseType == ExerciseType.SQUATS_ONLY || uiState.exerciseType == ExerciseType.PUSHUPS_AND_SQUATS) {
+                    item {
+                        TargetSliderCard(
+                            title = "Squats Target",
+                            value = uiState.squatTarget,
+                            accentColor = NeonCyan,
+                            onValueChange = { viewModel.updateSquatTarget(it) }
+                        )
+                    }
                 }
             }
 
@@ -288,7 +366,7 @@ fun AlarmEditScreen(
                                 }
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "Requires completing exercise before alarm silences",
+                                    text = "Requires completing mission before alarm silences",
                                     fontSize = 12.sp,
                                     color = TextSecondary
                                 )
@@ -300,7 +378,7 @@ fun AlarmEditScreen(
                             )
                         }
 
-                        Divider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outline)
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outline)
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -361,6 +439,133 @@ fun AlarmEditScreen(
 }
 
 @Composable
+fun TargetStepSliderCard(
+    title: String,
+    value: Int,
+    accentColor: androidx.compose.ui.graphics.Color,
+    onValueChange: (Int) -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "$value STEPS",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = accentColor
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Presets row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                val presets = listOf(20, 50, 75, 100, 150, 200)
+                presets.forEach { preset ->
+                    val isSelected = value == preset
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { onValueChange(preset) },
+                        label = { Text("$preset", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = accentColor,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Slider(
+                value = value.toFloat(),
+                onValueChange = { onValueChange(it.toInt()) },
+                valueRange = 10f..300f,
+                steps = 28,
+                colors = SliderDefaults.colors(
+                    thumbColor = accentColor,
+                    activeTrackColor = accentColor
+                )
+            )
+        }
+    }
+}
+
+@Composable
+fun InactivityTimeoutCard(
+    valueSec: Int,
+    onValueChange: (Int) -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Resume Alarm If Stopped",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "$valueSec Seconds",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = NeonOrange
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "If user stops stepping for this long before target, alarm resumes ringing.",
+                fontSize = 12.sp,
+                color = TextSecondary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                val timeoutOptions = listOf(3, 4, 5, 7)
+                timeoutOptions.forEach { sec ->
+                    val isSelected = valueSec == sec
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { onValueChange(sec) },
+                        label = { Text("${sec}s", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = NeonOrange,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun TargetSliderCard(
     title: String,
     value: Int,
@@ -396,7 +601,7 @@ fun TargetSliderCard(
                 value = value.toFloat(),
                 onValueChange = { onValueChange(it.toInt()) },
                 valueRange = 5f..50f,
-                steps = 8, // 5, 10, 15, 20, 25, 30, 35, 40, 45, 50
+                steps = 8,
                 colors = SliderDefaults.colors(
                     thumbColor = accentColor,
                     activeTrackColor = accentColor

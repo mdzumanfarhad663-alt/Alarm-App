@@ -11,7 +11,8 @@ data class AlarmHistoryItem(
     val alarmTitle: String,
     val scheduledTimeMs: Long,
     val completionTimeMs: Long = System.currentTimeMillis(),
-    val pushupsCompleted: Int,
+    val stepsCompleted: Int = 0,
+    val pushupsCompleted: Int = 0,
     val squatsCompleted: Int,
     val durationSeconds: Long,
     val isSkipped: Boolean = false // True if emergency escape was used
