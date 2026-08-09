@@ -19,6 +19,7 @@ class PoseLandmarkProcessor(private val context: Context) {
     private fun initPoseLandmarker() {
         try {
             val baseOptions = BaseOptions.builder()
+                .setModelAssetPath("pose_landmarker_lite.task")
                 .build()
             val options = PoseLandmarker.PoseLandmarkerOptions.builder()
                 .setBaseOptions(baseOptions)
