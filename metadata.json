@@ -1,0 +1,6 @@
+{
+  "name": "RepRise",
+  "description": "Native Android exercise alarm application requiring physical challenges to dismiss alarms.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

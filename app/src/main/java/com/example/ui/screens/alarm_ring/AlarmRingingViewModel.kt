@@ -1,0 +1,218 @@
+package com.example.ui.screens.alarm_ring
+
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.alarm.service.AlarmService
+import com.example.data.model.AlarmHistoryItem
+import com.example.data.model.AlarmItem
+import com.example.data.model.ExerciseType
+import com.example.data.repository.AlarmRepository
+import com.example.data.repository.HistoryRepository
+import com.example.pose.PoseLandmarkProcessor
+import com.example.pose.model.Landmark
+import com.example.pose.pushup.PushUpStateMachine
+import com.example.pose.squat.SquatStateMachine
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+enum class RingStage {
+    WAKE_PROMPT,
+    EXERCISE_CAMERA,
+    SUCCESS_SUMMARY
+}
+
+data class RingExerciseStep(
+    val type: ExerciseType, // PUSHUPS_ONLY or SQUATS_ONLY
+    val targetReps: Int
+)
+
+data class AlarmRingingUiState(
+    val alarmItem: AlarmItem? = null,
+    val stage: RingStage = RingStage.WAKE_PROMPT,
+    val exerciseSteps: List<RingExerciseStep> = emptyList(),
+    val currentStepIndex: Int = 0,
+    val pushupsDone: Int = 0,
+    val squatsDone: Int = 0,
+    val feedbackMessage: String = "Position your whole body in camera frame",
+    val currentAngle: Float = 0f,
+    val landmarks: Map<Int, Landmark> = emptyMap(),
+    val durationSeconds: Long = 0L,
+    val isFrontCamera: Boolean = true
+)
+
+class AlarmRingingViewModel(
+    private val context: Context,
+    private val alarmId: Long,
+    private val alarmRepository: AlarmRepository,
+    private val historyRepository: HistoryRepository
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(AlarmRingingUiState())
+    val uiState: StateFlow<AlarmRingingUiState> = _uiState.asStateFlow()
+
+    private var pushUpStateMachine: PushUpStateMachine? = null
+    private var squatStateMachine: SquatStateMachine? = null
+    private var landmarkProcessor: PoseLandmarkProcessor? = null
+    private var startTimeMs: Long = System.currentTimeMillis()
+
+    init {
+        landmarkProcessor = PoseLandmarkProcessor(context).apply {
+            onLandmarksDetected = { landmarks, timestampMs ->
+                handlePoseLandmarks(landmarks, timestampMs)
+            }
+        }
+
+        viewModelScope.launch {
+            val alarm = alarmRepository.getAlarmById(alarmId) ?: AlarmItem(label = "Morning Alarm")
+            val steps = buildSteps(alarm)
+            _uiState.value = _uiState.value.copy(
+                alarmItem = alarm,
+                exerciseSteps = steps
+            )
+
+            initStateMachineForCurrentStep(steps.firstOrNull())
+        }
+    }
+
+    private fun buildSteps(alarm: AlarmItem): List<RingExerciseStep> {
+        return when (alarm.exerciseType) {
+            ExerciseType.PUSHUPS_ONLY -> listOf(RingExerciseStep(ExerciseType.PUSHUPS_ONLY, alarm.pushupTarget))
+            ExerciseType.SQUATS_ONLY -> listOf(RingExerciseStep(ExerciseType.SQUATS_ONLY, alarm.squatTarget))
+            ExerciseType.PUSHUPS_AND_SQUATS -> listOf(
+                RingExerciseStep(ExerciseType.PUSHUPS_ONLY, alarm.pushupTarget),
+                RingExerciseStep(ExerciseType.SQUATS_ONLY, alarm.squatTarget)
+            )
+        }
+    }
+
+    private fun initStateMachineForCurrentStep(step: RingExerciseStep?) {
+        if (step == null) return
+        if (step.type == ExerciseType.PUSHUPS_ONLY) {
+            pushUpStateMachine = PushUpStateMachine(targetReps = step.targetReps)
+            squatStateMachine = null
+        } else {
+            squatStateMachine = SquatStateMachine(targetReps = step.targetReps)
+            pushUpStateMachine = null
+        }
+    }
+
+    fun startChallenge() {
+        startTimeMs = System.currentTimeMillis()
+        _uiState.value = _uiState.value.copy(stage = RingStage.EXERCISE_CAMERA)
+    }
+
+    fun toggleCameraLens() {
+        _uiState.value = _uiState.value.copy(isFrontCamera = !_uiState.value.isFrontCamera)
+    }
+
+    fun processCameraFrame(bitmap: Bitmap, timestampMs: Long) {
+        if (_uiState.value.stage == RingStage.EXERCISE_CAMERA) {
+            landmarkProcessor?.processBitmap(bitmap, timestampMs)
+        }
+    }
+
+    private fun handlePoseLandmarks(landmarks: Map<Int, Landmark>, timestampMs: Long) {
+        val state = _uiState.value
+        if (state.stage != RingStage.EXERCISE_CAMERA) return
+
+        val currentStep = state.exerciseSteps.getOrNull(state.currentStepIndex) ?: return
+
+        if (currentStep.type == ExerciseType.PUSHUPS_ONLY) {
+            val result = pushUpStateMachine?.processFrame(landmarks, timestampMs) ?: return
+            val totalPushups = result.repCount
+
+            _uiState.value = _uiState.value.copy(
+                landmarks = landmarks,
+                pushupsDone = totalPushups,
+                feedbackMessage = result.feedback,
+                currentAngle = result.currentElbowAngle
+            )
+
+            if (totalPushups >= currentStep.targetReps) {
+                advanceStepOrFinish()
+            }
+        } else {
+            val result = squatStateMachine?.processFrame(landmarks, timestampMs) ?: return
+            val totalSquats = result.repCount
+
+            _uiState.value = _uiState.value.copy(
+                landmarks = landmarks,
+                squatsDone = totalSquats,
+                feedbackMessage = result.feedback,
+                currentAngle = result.currentKneeAngle
+            )
+
+            if (totalSquats >= currentStep.targetReps) {
+                advanceStepOrFinish()
+            }
+        }
+    }
+
+    private fun advanceStepOrFinish() {
+        val nextIndex = _uiState.value.currentStepIndex + 1
+        if (nextIndex < _uiState.value.exerciseSteps.size) {
+            _uiState.value = _uiState.value.copy(
+                currentStepIndex = nextIndex,
+                feedbackMessage = "Great job! Get ready for next exercise."
+            )
+            initStateMachineForCurrentStep(_uiState.value.exerciseSteps[nextIndex])
+        } else {
+            // All exercises complete!
+            completeChallenge(isSkipped = false)
+        }
+    }
+
+    fun executeEmergencyEscape() {
+        completeChallenge(isSkipped = true)
+    }
+
+    private fun completeChallenge(isSkipped: Boolean) {
+        val durationSec = (System.currentTimeMillis() - startTimeMs) / 1000
+        val alarm = _uiState.value.alarmItem
+
+        _uiState.value = _uiState.value.copy(
+            stage = RingStage.SUCCESS_SUMMARY,
+            durationSeconds = durationSec
+        )
+
+        // Stop Alarm Service immediately
+        AlarmService.stopService(context)
+
+        // Record history
+        viewModelScope.launch {
+            historyRepository.recordCompletion(
+                AlarmHistoryItem(
+                    alarmId = alarm?.id ?: -1L,
+                    alarmTitle = alarm?.label ?: "Morning Alarm",
+                    scheduledTimeMs = System.currentTimeMillis(),
+                    pushupsCompleted = _uiState.value.pushupsDone,
+                    squatsCompleted = _uiState.value.squatsDone,
+                    durationSeconds = durationSec,
+                    isSkipped = isSkipped
+                )
+            )
+        }
+    }
+
+    override fun onCleared() {
+        landmarkProcessor?.close()
+        super.onCleared()
+    }
+
+    class Factory(
+        private val context: Context,
+        private val alarmId: Long,
+        private val alarmRepository: AlarmRepository,
+        private val historyRepository: HistoryRepository
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return AlarmRingingViewModel(context, alarmId, alarmRepository, historyRepository) as T
+        }
+    }
+}

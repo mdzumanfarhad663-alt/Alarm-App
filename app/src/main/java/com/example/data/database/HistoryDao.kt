@@ -1,0 +1,23 @@
+package com.example.data.database
+
+import androidx.room.*
+import com.example.data.model.AlarmHistoryItem
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface HistoryDao {
+    @Query("SELECT * FROM alarm_history ORDER BY completionTimeMs DESC")
+    fun getAllHistory(): Flow<List<AlarmHistoryItem>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertHistory(historyItem: AlarmHistoryItem): Long
+
+    @Query("SELECT SUM(pushupsCompleted) FROM alarm_history WHERE isSkipped = 0")
+    fun getTotalPushups(): Flow<Int?>
+
+    @Query("SELECT SUM(squatsCompleted) FROM alarm_history WHERE isSkipped = 0")
+    fun getTotalSquats(): Flow<Int?>
+
+    @Query("SELECT AVG(durationSeconds) FROM alarm_history WHERE isSkipped = 0")
+    fun getAverageDurationSeconds(): Flow<Float?>
+}
