@@ -12,7 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Alarm
-import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Shield
@@ -29,6 +28,7 @@ import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonOrange
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.TextSecondary
+import androidx.compose.material.icons.filled.DirectionsWalk
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
@@ -41,13 +41,25 @@ fun OnboardingScreen(
 ) {
     val context = LocalContext.current
 
-    val cameraPermissionState = rememberPermissionState(Manifest.permission.CAMERA)
+    val activityRecognitionPermissionState = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        rememberPermissionState(Manifest.permission.ACTIVITY_RECOGNITION)
+    } else null
+
     val notificationPermissionState = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         rememberPermissionState(Manifest.permission.POST_NOTIFICATIONS)
     } else null
 
     var isExactAlarmGranted by remember {
         mutableStateOf(AlarmScheduler(context).canScheduleExactAlarms())
+    }
+
+    LaunchedEffect(Unit) {
+        if (activityRecognitionPermissionState != null && !activityRecognitionPermissionState.status.isGranted) {
+            activityRecognitionPermissionState.launchPermissionRequest()
+        }
+        if (notificationPermissionState != null && !notificationPermissionState.status.isGranted) {
+            notificationPermissionState.launchPermissionRequest()
+        }
     }
 
     Scaffold(
@@ -75,20 +87,21 @@ fun OnboardingScreen(
         ) {
             item {
                 Text(
-                    text = "To guarantee RepRise wakes you up and counts your exercise repetitions, the following system permissions are required:",
+                    text = "To guarantee RepRise wakes you up and counts your walking steps accurately, the following system permissions are required:",
                     fontSize = 14.sp,
                     color = TextSecondary
                 )
             }
 
-            // Camera Permission Card
+            // Step Counter / Physical Activity Permission Card
             item {
+                val isActivityGranted = activityRecognitionPermissionState?.status?.isGranted ?: true
                 PermissionCard(
-                    title = "Camera Access",
-                    description = "Used ONLY while completing an exercise challenge so RepRise can count your repetitions using local pose detection. No video is recorded or stored.",
-                    icon = Icons.Default.CameraAlt,
-                    isGranted = cameraPermissionState.status.isGranted,
-                    onRequestPermission = { cameraPermissionState.launchPermissionRequest() }
+                    title = "Physical Activity (Step Counter)",
+                    description = "Required to accurately track your walking steps using hardware sensors so RepRise can automatically count your steps when the alarm rings.",
+                    icon = Icons.Default.DirectionsWalk,
+                    isGranted = isActivityGranted,
+                    onRequestPermission = { activityRecognitionPermissionState?.launchPermissionRequest() }
                 )
             }
 

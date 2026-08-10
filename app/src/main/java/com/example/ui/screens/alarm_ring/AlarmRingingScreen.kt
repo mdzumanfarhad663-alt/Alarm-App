@@ -78,8 +78,7 @@ fun AlarmRingingScreen(
             }
             else -> {
                 WalkingMissionStage(
-                    uiState = uiState,
-                    onEmergencyEscape = { viewModel.executeEmergencyEscape() }
+                    uiState = uiState
                 )
             }
         }
@@ -88,8 +87,7 @@ fun AlarmRingingScreen(
 
 @Composable
 fun WalkingMissionStage(
-    uiState: AlarmRingingUiState,
-    onEmergencyEscape: () -> Unit
+    uiState: AlarmRingingUiState
 ) {
     val context = LocalContext.current
     var currentTimeString by remember { mutableStateOf("") }
@@ -326,10 +324,6 @@ fun WalkingMissionStage(
             }
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // Emergency Hold Escape Button
-        EmergencyHoldButton(onHoldComplete = onEmergencyEscape)
     }
 }
 
@@ -411,57 +405,6 @@ fun SuccessSummaryStage(
                 fontWeight = FontWeight.Bold,
                 color = DarkBackground
             )
-        }
-    }
-}
-
-@Composable
-fun EmergencyHoldButton(onHoldComplete: () -> Unit) {
-    var holdSeconds by remember { mutableStateOf(0) }
-    var isHolding by remember { mutableStateOf(false) }
-
-    LaunchedEffect(isHolding) {
-        if (isHolding) {
-            while (holdSeconds < 10) {
-                delay(1000)
-                holdSeconds++
-            }
-            if (holdSeconds >= 10) {
-                onHoldComplete()
-            }
-        } else {
-            holdSeconds = 0
-        }
-    }
-
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Surface(
-            modifier = Modifier
-                .clip(RoundedCornerShape(16.dp))
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onPress = {
-                            isHolding = true
-                            tryAwaitRelease()
-                            isHolding = false
-                        }
-                    )
-                },
-            color = MaterialTheme.colorScheme.surfaceVariant
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-                Text(
-                    text = if (isHolding) "HOLD FOR SAFETY ESCAPE (${10 - holdSeconds}s)" else "EMERGENCY SAFETY ESCAPE (HOLD 10s)",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextSecondary
-                )
-            }
         }
     }
 }
