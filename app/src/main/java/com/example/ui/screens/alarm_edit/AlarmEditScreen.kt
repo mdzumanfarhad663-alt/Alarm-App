@@ -1,5 +1,9 @@
 package com.example.ui.screens.alarm_edit
 
+import android.media.RingtoneManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -12,11 +16,13 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,6 +50,15 @@ fun AlarmEditScreen(
     }
 
     var showTimePicker by remember { mutableStateOf(false) }
+
+    val ringtonePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val pickedUri: Uri? = result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            viewModel.updateSoundUri(pickedUri?.toString() ?: "default")
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -135,6 +150,28 @@ fun AlarmEditScreen(
                         focusedBorderColor = NeonOrange,
                         unfocusedBorderColor = MaterialTheme.colorScheme.outline
                     )
+                )
+            }
+
+            // Alarm Sound Picker
+            item {
+                AlarmSoundCard(
+                    soundUri = uiState.soundUri,
+                    onPickSound = {
+                        val existingUri = if (uiState.soundUri != "default") {
+                            Uri.parse(uiState.soundUri)
+                        } else {
+                            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                        }
+                        val pickerIntent = android.content.Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
+                        }
+                        ringtonePickerLauncher.launch(pickerIntent)
+                    }
                 )
             }
 
@@ -325,6 +362,65 @@ fun AlarmEditScreen(
                 TimePicker(state = timePickerState)
             }
         )
+    }
+}
+
+@Composable
+fun AlarmSoundCard(
+    soundUri: String,
+    onPickSound: () -> Unit
+) {
+    val context = LocalContext.current
+    val soundName = remember(soundUri) {
+        try {
+            if (soundUri == "default") {
+                "Default Alarm Sound"
+            } else {
+                RingtoneManager.getRingtone(context, Uri.parse(soundUri))?.getTitle(context)
+                    ?: "Default Alarm Sound"
+            }
+        } catch (e: Exception) {
+            "Default Alarm Sound"
+        }
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onPickSound)
+            .testTag("alarm_sound_card"),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.MusicNote, contentDescription = null, tint = NeonOrange, modifier = Modifier.size(24.dp))
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Alarm Sound",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = soundName,
+                    fontSize = 13.sp,
+                    color = TextSecondary
+                )
+            }
+            Text(
+                text = "Change",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = NeonOrange
+            )
+        }
     }
 }
 

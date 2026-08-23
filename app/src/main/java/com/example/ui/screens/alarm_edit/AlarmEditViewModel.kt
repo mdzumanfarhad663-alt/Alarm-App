@@ -30,6 +30,7 @@ data class AlarmEditUiState(
     val allowSnooze: Boolean = false,
     val snoozeCountMax: Int = 1,
     val isVibrate: Boolean = true,
+    val soundUri: String = "default",
     val isSaved: Boolean = false
 )
 
@@ -62,7 +63,8 @@ class AlarmEditViewModel(
                         isStrictMode = it.isStrictMode,
                         allowSnooze = it.allowSnooze,
                         snoozeCountMax = it.snoozeCountMax,
-                        isVibrate = it.isVibrate
+                        isVibrate = it.isVibrate,
+                        soundUri = it.soundUri
                     )
                 }
             }
@@ -119,6 +121,10 @@ class AlarmEditViewModel(
         _uiState.value = _uiState.value.copy(allowSnooze = allow)
     }
 
+    fun updateSoundUri(uri: String) {
+        _uiState.value = _uiState.value.copy(soundUri = uri)
+    }
+
     fun saveAlarm() {
         viewModelScope.launch {
             val state = _uiState.value
@@ -138,7 +144,8 @@ class AlarmEditViewModel(
                 isStrictMode = state.isStrictMode,
                 allowSnooze = state.allowSnooze,
                 snoozeCountMax = state.snoozeCountMax,
-                isVibrate = state.isVibrate
+                isVibrate = state.isVibrate,
+                soundUri = state.soundUri
             )
 
             val savedId = alarmRepository.saveAlarm(alarmItem)

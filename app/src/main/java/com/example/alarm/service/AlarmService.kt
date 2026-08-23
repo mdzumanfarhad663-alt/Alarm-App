@@ -16,14 +16,24 @@ import android.os.IBinder
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import com.example.AlarmActivity
 import com.example.R
 import com.example.alarm.AlarmScheduler
+import com.example.data.database.AppDatabase
+import com.example.data.repository.AlarmRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 class AlarmService : Service() {
     private var mediaPlayer: MediaPlayer? = null
     private var vibrator: Vibrator? = null
+    private var soundUri: String = "default"
+    private val serviceJob = Job()
+    private val serviceScope = CoroutineScope(Dispatchers.IO + serviceJob)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -61,7 +71,17 @@ class AlarmService : Service() {
         val alarmTitle = intent?.getStringExtra(AlarmScheduler.EXTRA_ALARM_TITLE) ?: "Wake Up!"
 
         startForeground(NOTIFICATION_ID, buildNotification(alarmId, alarmTitle))
-        startAlarmSoundAndVibration()
+
+        serviceScope.launch {
+            soundUri = try {
+                val repository = AlarmRepository(AppDatabase.getInstance(applicationContext).alarmDao())
+                repository.getAlarmById(alarmId)?.soundUri ?: "default"
+            } catch (e: Exception) {
+                e.printStackTrace()
+                "default"
+            }
+            startAlarmSoundAndVibration()
+        }
 
         return START_STICKY
     }
@@ -110,22 +130,11 @@ class AlarmService : Service() {
     private fun startAlarmSoundAndVibration() {
         try {
             if (mediaPlayer == null) {
-                var alarmUri: Uri? = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                if (alarmUri == null) {
-                    alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                }
-
-                mediaPlayer = MediaPlayer().apply {
-                    setDataSource(applicationContext, alarmUri!!)
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ALARM)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build()
-                    )
-                    isLooping = true
-                    prepare()
-                    start()
+                mediaPlayer = try {
+                    buildMediaPlayer(resolveSoundUri(soundUri))
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                    buildMediaPlayer(defaultAlarmUri())
                 }
             } else if (mediaPlayer?.isPlaying == false) {
                 mediaPlayer?.start()
@@ -155,6 +164,39 @@ class AlarmService : Service() {
         } catch (e: Exception) {
             e.printStackTrace()
         }
+    }
+
+    private fun buildMediaPlayer(uri: Uri): MediaPlayer {
+        return MediaPlayer().apply {
+            setDataSource(applicationContext, uri)
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            isLooping = true
+            prepare()
+            start()
+        }
+    }
+
+    private fun resolveSoundUri(uriString: String): Uri {
+        if (uriString != "default") {
+            try {
+                return Uri.parse(uriString)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+        return defaultAlarmUri()
+    }
+
+    private fun defaultAlarmUri(): Uri {
+        return RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            ?: RingtoneManager.getActualDefaultRingtoneUri(applicationContext, RingtoneManager.TYPE_NOTIFICATION)
+            ?: Settings.System.DEFAULT_NOTIFICATION_URI
     }
 
     private fun pauseAlarmSoundAndVibration() {
@@ -216,6 +258,7 @@ class AlarmService : Service() {
 
     override fun onDestroy() {
         stopAlarm()
+        serviceJob.cancel()
         super.onDestroy()
     }
 
