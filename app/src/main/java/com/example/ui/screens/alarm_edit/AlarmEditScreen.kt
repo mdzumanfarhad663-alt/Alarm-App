@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,7 +28,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.alarm.PowerMenuGuardService
 import com.example.data.model.ExerciseType
 import com.example.data.model.MissionType
 import com.example.ui.theme.NeonCyan
@@ -305,6 +310,25 @@ fun AlarmEditScreen(
                             )
                         }
 
+                        if (uiState.isStrictMode) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "Volume keys and the Home button won't silence this alarm, " +
+                                        "and if you restart your phone it picks up where it left off.",
+                                fontSize = 12.sp,
+                                color = TextSecondary
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "A forced power-off can't be blocked by any app — but it won't help you either.",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = NeonOrange
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            PowerMenuGuardRow()
+                        }
+
                         HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outline)
 
                         Row(
@@ -362,6 +386,75 @@ fun AlarmEditScreen(
                 TimePicker(state = timePickerState)
             }
         )
+    }
+}
+
+/**
+ * Offers the optional power-menu guard. Deliberately presented as an extra rather than a
+ * requirement — Strict Mode is fully functional without it, and it needs a permission that can only
+ * be granted from system settings.
+ */
+@Composable
+fun PowerMenuGuardRow() {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isGuardEnabled by remember { mutableStateOf(PowerMenuGuardService.isEnabled(context)) }
+
+    // The user grants this in system settings, so re-check whenever we come back to this screen.
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isGuardEnabled = PowerMenuGuardService.isEnabled(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(enabled = !isGuardEnabled) {
+                PowerMenuGuardService.openAccessibilitySettings(context)
+            }
+            .padding(12.dp)
+            .testTag("power_menu_guard_row"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = if (isGuardEnabled) Icons.Default.Check else Icons.Default.PowerSettingsNew,
+            contentDescription = null,
+            tint = if (isGuardEnabled) NeonCyan else NeonOrange,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Block the power menu",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = if (isGuardEnabled) {
+                    "Active while a Strict Mode alarm rings"
+                } else {
+                    "Optional — needs permission in Accessibility settings"
+                },
+                fontSize = 12.sp,
+                color = TextSecondary
+            )
+        }
+        if (!isGuardEnabled) {
+            Text(
+                text = "Set up",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = NeonOrange
+            )
+        }
     }
 }
 

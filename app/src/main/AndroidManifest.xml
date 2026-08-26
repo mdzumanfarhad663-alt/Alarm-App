@@ -77,6 +77,21 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <!-- Optional: closes the power menu while a Strict Mode alarm rings.
+             Must be enabled by the user in Settings > Accessibility; the app works without it. -->
+        <service
+            android:name=".alarm.PowerMenuGuardService"
+            android:exported="true"
+            android:label="@string/power_menu_guard_summary"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
     </application>
 
 </manifest>

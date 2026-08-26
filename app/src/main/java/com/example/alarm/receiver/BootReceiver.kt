@@ -8,6 +8,7 @@ import android.os.UserManager
 import com.example.alarm.AlarmScheduler
 import com.example.alarm.service.AlarmService
 import com.example.data.database.AppDatabase
+import com.example.data.model.AlarmHistoryItem
 import com.example.data.preferences.RingStateStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,21 +40,41 @@ class BootReceiver : BroadcastReceiver() {
      * If an alarm was still ringing when the device went down, start it back up. This is what makes
      * powering the phone off pointless rather than a way out of the mission.
      */
-    private fun resumeInterruptedAlarm(context: Context) {
+    private suspend fun resumeInterruptedAlarm(context: Context) {
         val ringStateStore = RingStateStore(context)
         val active = ringStateStore.getActive() ?: return
 
         if (ringStateStore.isStale(active)) {
             // Phone was off long enough that ringing now would be surprising rather than useful.
-            // Leave a locked device alone; the post-unlock BOOT_COMPLETED will clean it up and can
-            // reach the database to record the interruption.
+            // Leave a locked device alone; the post-unlock BOOT_COMPLETED will clean it up, and by
+            // then the database is reachable so the interruption can be recorded.
             if (isUserUnlocked(context)) {
+                recordInterruption(context, active)
                 ringStateStore.clear()
             }
             return
         }
 
         AlarmService.resumeAfterBoot(context, active.alarmId, active.label)
+    }
+
+    /** Leaves a visible trace that this alarm was abandoned rather than completed. */
+    private suspend fun recordInterruption(context: Context, active: RingStateStore.ActiveRing) {
+        try {
+            AppDatabase.getInstance(context).historyDao().insertHistory(
+                AlarmHistoryItem(
+                    alarmId = active.alarmId,
+                    alarmTitle = active.label,
+                    scheduledTimeMs = active.scheduledTimeMs,
+                    stepsCompleted = active.stepsCompleted,
+                    squatsCompleted = 0,
+                    durationSeconds = 0L,
+                    wasInterrupted = true
+                )
+            )
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
     }
 
     private suspend fun rescheduleFutureAlarms(context: Context) {

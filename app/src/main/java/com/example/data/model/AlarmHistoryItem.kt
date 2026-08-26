@@ -15,5 +15,8 @@ data class AlarmHistoryItem(
     val pushupsCompleted: Int = 0,
     val squatsCompleted: Int,
     val durationSeconds: Long,
-    val isSkipped: Boolean = false // True if emergency escape was used
+    val isSkipped: Boolean = false, // True if emergency escape was used
+    // True if the alarm was abandoned rather than finished — e.g. the phone was powered off
+    // mid-mission and left off long enough that resuming it would no longer make sense.
+    val wasInterrupted: Boolean = false
 )

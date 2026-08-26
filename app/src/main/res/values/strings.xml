@@ -1,3 +1,6 @@
 <resources>
     <string name="app_name">RepRise</string>
+
+    <string name="power_menu_guard_summary">Keeps the power menu closed while a Strict Mode alarm is ringing</string>
+    <string name="power_menu_guard_description">While a Strict Mode alarm is ringing, RepRise closes the power menu so you can\'t switch the phone off to skip your wake-up mission. It does nothing at any other time, and it can\'t stop a forced shutdown — but if you do force one, the alarm picks up again as soon as the phone restarts.</string>
 </resources>
