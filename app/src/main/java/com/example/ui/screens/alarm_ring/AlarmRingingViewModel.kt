@@ -164,11 +164,33 @@ class AlarmRingingViewModel(
 
         inactivityTickerJob?.cancel()
         inactivityTickerJob = viewModelScope.launch {
+            var sinceHeartbeat = 0L
             while (isActive) {
-                delay(400)
+                delay(TICK_INTERVAL_MS)
                 walkingController.checkInactivityTimeout()
+
+                // Tells the service this screen is still alive. If these stop arriving while the
+                // alarm is muted for walking, the service assumes we were killed and resumes it.
+                sinceHeartbeat += TICK_INTERVAL_MS
+                if (sinceHeartbeat >= HEARTBEAT_INTERVAL_MS) {
+                    sinceHeartbeat = 0L
+                    AlarmService.sendHeartbeat(context)
+                }
             }
         }
+    }
+
+    /**
+     * Whether this alarm is guarding against being escaped. Defaults to true until the alarm loads,
+     * because briefly over-guarding is a far smaller failure than briefly leaving a gap.
+     */
+    fun isStrictModeActive(): Boolean = _uiState.value.alarmItem?.isStrictMode ?: true
+
+    /** Called when the user leaves the alarm screen without finishing the mission. */
+    fun onUserTriedToLeave() {
+        if (!isStrictModeActive()) return
+        if (_uiState.value.stage == RingStage.SUCCESS_SUMMARY) return
+        AlarmService.reassertForeground(context)
     }
 
     /**
@@ -394,6 +416,9 @@ class AlarmRingingViewModel(
     companion object {
         /** Steps between progress checkpoints written to disk. */
         private const val CHECKPOINT_STEP_INTERVAL = 5
+
+        private const val TICK_INTERVAL_MS = 400L
+        private const val HEARTBEAT_INTERVAL_MS = 2000L
     }
 
     class Factory(

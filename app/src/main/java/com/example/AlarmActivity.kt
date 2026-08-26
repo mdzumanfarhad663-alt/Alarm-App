@@ -4,6 +4,7 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -53,6 +54,36 @@ class AlarmActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Swallows the hardware keys that would otherwise silence the alarm without doing the mission.
+     *
+     * Note the power button is absent on purpose: `KEYCODE_POWER` is consumed by the system and
+     * never dispatched to an app, so there is nothing to intercept here. A power-off is handled by
+     * resuming the alarm on the next boot instead.
+     */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (isMuteKey(keyCode) && viewModel.isStrictModeActive()) return true
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (isMuteKey(keyCode) && viewModel.isStrictModeActive()) return true
+        return super.onKeyUp(keyCode, event)
+    }
+
+    private fun isMuteKey(keyCode: Int): Boolean = keyCode in MUTE_KEYS
+
+    /**
+     * Fires when the user leaves via Home or the app switcher. The mission isn't done, so ask the
+     * service to bring the alarm screen back.
+     */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (!isFinishing) {
+            viewModel.onUserTriedToLeave()
+        }
+    }
+
     private fun turnScreenOnAndShowOnKeyguard() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
@@ -69,5 +100,17 @@ class AlarmActivity : ComponentActivity() {
             )
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    companion object {
+        private val MUTE_KEYS = setOf(
+            KeyEvent.KEYCODE_VOLUME_UP,
+            KeyEvent.KEYCODE_VOLUME_DOWN,
+            KeyEvent.KEYCODE_VOLUME_MUTE,
+            KeyEvent.KEYCODE_HEADSETHOOK,
+            KeyEvent.KEYCODE_MEDIA_STOP,
+            KeyEvent.KEYCODE_MEDIA_PAUSE,
+            KeyEvent.KEYCODE_CAMERA
+        )
     }
 }

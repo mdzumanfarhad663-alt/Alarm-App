@@ -7,12 +7,18 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.database.ContentObserver
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -27,6 +33,8 @@ import com.example.data.repository.AlarmRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class AlarmService : Service() {
@@ -36,6 +44,21 @@ class AlarmService : Service() {
     private val serviceJob = Job()
     private val serviceScope = CoroutineScope(Dispatchers.IO + serviceJob)
     private val ringStateStore by lazy { RingStateStore(applicationContext) }
+
+    private val audioManager by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    /** Alarm-stream volume as the user had it, restored when the alarm stops. */
+    private var savedAlarmVolume: Int? = null
+    private var volumeObserver: ContentObserver? = null
+
+    /** Whether this alarm asked for strict mode — set once its config is loaded. */
+    private var isStrictMode: Boolean = false
+
+    private var isPausedByMission = false
+    private var lastHeartbeatMs = 0L
+    private var watchdogJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -59,15 +82,26 @@ class AlarmService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_PAUSE_ALARM -> {
+                isPausedByMission = true
+                lastHeartbeatMs = System.currentTimeMillis()
                 pauseAlarmSoundAndVibration()
                 return START_STICKY
             }
             ACTION_RESUME_ALARM -> {
+                isPausedByMission = false
                 startAlarmSoundAndVibration()
                 return START_STICKY
             }
             ACTION_PULSE_VIBRATE -> {
                 pulseVibration()
+                return START_STICKY
+            }
+            ACTION_MISSION_HEARTBEAT -> {
+                lastHeartbeatMs = System.currentTimeMillis()
+                return START_STICKY
+            }
+            ACTION_REASSERT_FOREGROUND -> {
+                reassertForeground()
                 return START_STICKY
             }
         }
@@ -78,19 +112,63 @@ class AlarmService : Service() {
 
         startForeground(NOTIFICATION_ID, buildNotification(alarmId, alarmTitle))
 
+        acquireWakeLock()
+        lastHeartbeatMs = System.currentTimeMillis()
+
         serviceScope.launch {
             soundUri = if (resumedFromBoot) {
                 // Resuming after a reboot: Room may still be locked (credential-encrypted storage),
                 // so read the mirrored config instead. Also leaves the original ring timestamp
                 // alone, so repeatedly rebooting can't keep refreshing the staleness window.
-                ringStateStore.getActive()?.soundUri ?: "default"
+                val active = ringStateStore.getActive()
+                isStrictMode = active?.isStrict ?: true
+                active?.soundUri ?: "default"
             } else {
                 loadAlarmAndMarkRinging(alarmId)
             }
+
+            if (isStrictMode) {
+                claimAlarmVolume()
+            }
             startAlarmSoundAndVibration()
+            startMissionWatchdog()
         }
 
         return START_STICKY
+    }
+
+    /**
+     * Re-posts the full-screen intent so the alarm screen comes back to the front. Used when the
+     * user leaves via Home or swipes the task away — a background `startActivity` would be silently
+     * dropped on Android 10+, but a full-screen-intent notification is the sanctioned path.
+     */
+    private fun reassertForeground() {
+        val active = ringStateStore.getActive() ?: return
+        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        notificationManager.notify(NOTIFICATION_ID, buildNotification(active.alarmId, active.label))
+    }
+
+    /**
+     * Resumes the alarm if the mission stops reporting in.
+     *
+     * The walking mission mutes the alarm while the user is actually walking, and the rule that
+     * resumes it when they stop lives in the ringing screen's ViewModel. If that screen is killed
+     * while muted — task swiped away, process death — nothing would ever un-mute the alarm and the
+     * user goes back to sleep. This watchdog lives in the service, so it outlives the screen.
+     */
+    private fun startMissionWatchdog() {
+        watchdogJob?.cancel()
+        watchdogJob = serviceScope.launch {
+            while (isActive) {
+                delay(WATCHDOG_POLL_MS)
+                val silentFor = System.currentTimeMillis() - lastHeartbeatMs
+                if (isPausedByMission && silentFor > HEARTBEAT_TIMEOUT_MS) {
+                    isPausedByMission = false
+                    startAlarmSoundAndVibration()
+                    reassertForeground()
+                }
+            }
+        }
     }
 
     /**
@@ -102,6 +180,7 @@ class AlarmService : Service() {
             val repository = AlarmRepository(AppDatabase.getInstance(applicationContext).alarmDao())
             val alarm = repository.getAlarmById(alarmId)
             if (alarm != null) {
+                isStrictMode = alarm.isStrictMode
                 ringStateStore.markRinging(
                     alarmId = alarm.id,
                     label = alarm.label,
@@ -162,6 +241,7 @@ class AlarmService : Service() {
     }
 
     private fun startAlarmSoundAndVibration() {
+        requestAudioFocus()
         try {
             if (mediaPlayer == null) {
                 mediaPlayer = try {
@@ -194,6 +274,128 @@ class AlarmService : Service() {
             } else {
                 @Suppress("DEPRECATION")
                 vibrator?.vibrate(pattern, 0)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        try {
+            val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = powerManager.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "RepRise:AlarmService"
+            ).apply {
+                setReferenceCounted(false)
+                acquire(WAKE_LOCK_TIMEOUT_MS)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun releaseWakeLock() {
+        try {
+            wakeLock?.takeIf { it.isHeld }?.release()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        wakeLock = null
+    }
+
+    /**
+     * Holds the alarm stream at full volume for the duration of the ring, so volume-down can't be
+     * used to quietly sleep through the mission. The user's original level is saved and restored
+     * in [releaseAlarmVolume] — leaving someone permanently pinned at max volume is a bug.
+     */
+    private fun claimAlarmVolume() {
+        try {
+            if (savedAlarmVolume == null) {
+                savedAlarmVolume = audioManager.getStreamVolume(AudioManager.STREAM_ALARM)
+            }
+            forceMaxAlarmVolume()
+
+            if (volumeObserver == null) {
+                val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                    override fun onChange(selfChange: Boolean) {
+                        // Something turned the alarm stream down — put it back.
+                        forceMaxAlarmVolume()
+                    }
+                }
+                contentResolver.registerContentObserver(
+                    Settings.System.CONTENT_URI,
+                    true,
+                    observer
+                )
+                volumeObserver = observer
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun forceMaxAlarmVolume() {
+        try {
+            val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+            if (audioManager.getStreamVolume(AudioManager.STREAM_ALARM) < max) {
+                audioManager.setStreamVolume(AudioManager.STREAM_ALARM, max, 0)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun releaseAlarmVolume() {
+        try {
+            volumeObserver?.let { contentResolver.unregisterContentObserver(it) }
+            volumeObserver = null
+            savedAlarmVolume?.let {
+                audioManager.setStreamVolume(AudioManager.STREAM_ALARM, it, 0)
+            }
+            savedAlarmVolume = null
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    /** Takes exclusive audio focus so music or a video can't play over the alarm. */
+    private fun requestAudioFocus() {
+        try {
+            val attributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val request = AudioFocusRequest
+                    .Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                    .setAudioAttributes(attributes)
+                    .build()
+                audioFocusRequest = request
+                audioManager.requestAudioFocus(request)
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.requestAudioFocus(
+                    null,
+                    AudioManager.STREAM_ALARM,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE
+                )
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+                audioFocusRequest = null
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.abandonAudioFocus(null)
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -250,6 +452,10 @@ class AlarmService : Service() {
     }
 
     private fun stopAlarm() {
+        watchdogJob?.cancel()
+        watchdogJob = null
+        isPausedByMission = false
+
         try {
             mediaPlayer?.apply {
                 if (isPlaying) stop()
@@ -266,6 +472,12 @@ class AlarmService : Service() {
         } catch (e: Exception) {
             e.printStackTrace()
         }
+
+        // Every guard acquired for this ring is unwound here, whatever route we took to stop —
+        // mission completed, emergency escape, or the service being torn down.
+        abandonAudioFocus()
+        releaseAlarmVolume()
+        releaseWakeLock()
     }
 
     private fun pulseVibration() {
@@ -290,6 +502,19 @@ class AlarmService : Service() {
         }
     }
 
+    /**
+     * Swiping the app out of recents must not count as completing the mission. The ring state is
+     * still on disk, so bring the alarm screen straight back rather than letting it die quietly.
+     */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (ringStateStore.isRinging()) {
+            isPausedByMission = false
+            startAlarmSoundAndVibration()
+            reassertForeground()
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         stopAlarm()
         serviceJob.cancel()
@@ -303,9 +528,19 @@ class AlarmService : Service() {
         const val ACTION_PAUSE_ALARM = "com.example.action.PAUSE_ALARM"
         const val ACTION_RESUME_ALARM = "com.example.action.RESUME_ALARM"
         const val ACTION_PULSE_VIBRATE = "com.example.action.PULSE_VIBRATE"
+        const val ACTION_MISSION_HEARTBEAT = "com.example.action.MISSION_HEARTBEAT"
+        const val ACTION_REASSERT_FOREGROUND = "com.example.action.REASSERT_FOREGROUND"
 
         /** Marks a start that is resuming an alarm interrupted by a reboot rather than a fresh ring. */
         const val EXTRA_RESUMED_FROM_BOOT = "extra_resumed_from_boot"
+
+        private const val WATCHDOG_POLL_MS = 1000L
+
+        /** How long the mission can go silent while muted before the alarm resumes on its own. */
+        private const val HEARTBEAT_TIMEOUT_MS = 6000L
+
+        /** Safety cap so a wake lock can never be leaked indefinitely. */
+        private const val WAKE_LOCK_TIMEOUT_MS = 60 * 60 * 1000L
 
         /**
          * Restarts an alarm that was still ringing when the device went down. Safe to call before
@@ -348,6 +583,22 @@ class AlarmService : Service() {
         fun pulseVibrate(context: Context) {
             val intent = Intent(context, AlarmService::class.java).apply {
                 action = ACTION_PULSE_VIBRATE
+            }
+            context.startService(intent)
+        }
+
+        /** Tells the service the mission is still being worked on, so its watchdog stays quiet. */
+        fun sendHeartbeat(context: Context) {
+            val intent = Intent(context, AlarmService::class.java).apply {
+                action = ACTION_MISSION_HEARTBEAT
+            }
+            context.startService(intent)
+        }
+
+        /** Asks the service to bring the alarm screen back to the front. */
+        fun reassertForeground(context: Context) {
+            val intent = Intent(context, AlarmService::class.java).apply {
+                action = ACTION_REASSERT_FOREGROUND
             }
             context.startService(intent)
         }
