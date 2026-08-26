@@ -54,19 +54,26 @@
             android:name=".alarm.receiver.AlarmReceiver"
             android:exported="false" />
 
-        <!-- Device Reboot Receiver -->
+        <!-- Device Reboot Receiver.
+             directBootAware so an alarm interrupted by a power-off resumes as soon as the device
+             boots, without waiting for the user to unlock. -->
         <receiver
             android:name=".alarm.receiver.BootReceiver"
+            android:directBootAware="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
             </intent-filter>
         </receiver>
 
         <!-- Persistent Alarm Foreground Service -->
         <service
             android:name=".alarm.service.AlarmService"
+            android:directBootAware="true"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 

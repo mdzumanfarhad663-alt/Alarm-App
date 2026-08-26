@@ -22,6 +22,7 @@ import com.example.AlarmActivity
 import com.example.R
 import com.example.alarm.AlarmScheduler
 import com.example.data.database.AppDatabase
+import com.example.data.preferences.RingStateStore
 import com.example.data.repository.AlarmRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +35,7 @@ class AlarmService : Service() {
     private var soundUri: String = "default"
     private val serviceJob = Job()
     private val serviceScope = CoroutineScope(Dispatchers.IO + serviceJob)
+    private val ringStateStore by lazy { RingStateStore(applicationContext) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -47,6 +49,9 @@ class AlarmService : Service() {
         when (action) {
             ACTION_STOP_ALARM -> {
                 stopAlarm()
+                // Cleared here and only here: the mission is genuinely over, so a reboot must not
+                // resurrect it. Deliberately synchronous — losing this write means a phantom alarm.
+                ringStateStore.clear()
                 val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 notificationManager.cancel(NOTIFICATION_ID)
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -69,21 +74,50 @@ class AlarmService : Service() {
 
         val alarmId = intent?.getLongExtra(AlarmScheduler.EXTRA_ALARM_ID, -1L) ?: -1L
         val alarmTitle = intent?.getStringExtra(AlarmScheduler.EXTRA_ALARM_TITLE) ?: "Wake Up!"
+        val resumedFromBoot = intent?.getBooleanExtra(EXTRA_RESUMED_FROM_BOOT, false) ?: false
 
         startForeground(NOTIFICATION_ID, buildNotification(alarmId, alarmTitle))
 
         serviceScope.launch {
-            soundUri = try {
-                val repository = AlarmRepository(AppDatabase.getInstance(applicationContext).alarmDao())
-                repository.getAlarmById(alarmId)?.soundUri ?: "default"
-            } catch (e: Exception) {
-                e.printStackTrace()
-                "default"
+            soundUri = if (resumedFromBoot) {
+                // Resuming after a reboot: Room may still be locked (credential-encrypted storage),
+                // so read the mirrored config instead. Also leaves the original ring timestamp
+                // alone, so repeatedly rebooting can't keep refreshing the staleness window.
+                ringStateStore.getActive()?.soundUri ?: "default"
+            } else {
+                loadAlarmAndMarkRinging(alarmId)
             }
             startAlarmSoundAndVibration()
         }
 
         return START_STICKY
+    }
+
+    /**
+     * Loads the alarm's ring configuration and records that it is now ringing, so the mission
+     * survives this process — or the whole device — being killed before it is completed.
+     */
+    private suspend fun loadAlarmAndMarkRinging(alarmId: Long): String {
+        return try {
+            val repository = AlarmRepository(AppDatabase.getInstance(applicationContext).alarmDao())
+            val alarm = repository.getAlarmById(alarmId)
+            if (alarm != null) {
+                ringStateStore.markRinging(
+                    alarmId = alarm.id,
+                    label = alarm.label,
+                    soundUri = alarm.soundUri,
+                    targetSteps = alarm.targetSteps,
+                    isStrict = alarm.isStrictMode,
+                    isVibrate = alarm.isVibrate,
+                    stopInactivityTimeoutSec = alarm.stopInactivityTimeoutSec,
+                    scheduledTimeMs = alarm.nextTriggerTimeMs
+                )
+            }
+            alarm?.soundUri ?: "default"
+        } catch (e: Exception) {
+            e.printStackTrace()
+            "default"
+        }
     }
 
     private fun createNotificationChannel() {
@@ -269,6 +303,26 @@ class AlarmService : Service() {
         const val ACTION_PAUSE_ALARM = "com.example.action.PAUSE_ALARM"
         const val ACTION_RESUME_ALARM = "com.example.action.RESUME_ALARM"
         const val ACTION_PULSE_VIBRATE = "com.example.action.PULSE_VIBRATE"
+
+        /** Marks a start that is resuming an alarm interrupted by a reboot rather than a fresh ring. */
+        const val EXTRA_RESUMED_FROM_BOOT = "extra_resumed_from_boot"
+
+        /**
+         * Restarts an alarm that was still ringing when the device went down. Safe to call before
+         * the user has unlocked — the service reads its config from [RingStateStore], not Room.
+         */
+        fun resumeAfterBoot(context: Context, alarmId: Long, alarmTitle: String) {
+            val intent = Intent(context, AlarmService::class.java).apply {
+                putExtra(AlarmScheduler.EXTRA_ALARM_ID, alarmId)
+                putExtra(AlarmScheduler.EXTRA_ALARM_TITLE, alarmTitle)
+                putExtra(EXTRA_RESUMED_FROM_BOOT, true)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
 
         fun stopService(context: Context) {
             val intent = Intent(context, AlarmService::class.java).apply {

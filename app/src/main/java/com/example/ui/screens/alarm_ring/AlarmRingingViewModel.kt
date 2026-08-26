@@ -12,6 +12,7 @@ import com.example.data.model.AlarmItem
 import com.example.data.model.ExerciseType
 import com.example.data.model.MissionType
 import com.example.data.preferences.AppSettings
+import com.example.data.preferences.RingStateStore
 import com.example.data.repository.AlarmRepository
 import com.example.data.repository.HistoryRepository
 import com.example.pose.PoseLandmarkProcessor
@@ -23,6 +24,7 @@ import com.example.sensor.walking.WalkingMissionController
 import com.example.sensor.walking.WalkingMissionUiModel
 import com.example.sensor.walking.WalkingSensorManager
 import com.example.sensor.walking.WalkingState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,6 +78,8 @@ class AlarmRingingViewModel(
 ) : ViewModel() {
 
     private val appSettings = AppSettings(context)
+    private val ringStateStore = RingStateStore(context)
+    private var lastCheckpointedSteps = 0
     private val _uiState = MutableStateFlow(
         AlarmRingingUiState(
             isTestingMode = appSettings.isTestingModeEnabled,
@@ -111,8 +115,20 @@ class AlarmRingingViewModel(
     }
 
     private fun setupWalkingMission(alarm: AlarmItem) {
-        walkingController.startMission(alarm.targetSteps, alarm.stopInactivityTimeoutSec)
-        
+        // If the device was powered off mid-mission, pick up where the user left off rather than
+        // resetting them to zero — the alarm still has to be earned, but a reboot isn't a reset.
+        val resumedSteps = ringStateStore.getActive()
+            ?.takeIf { it.alarmId == alarm.id }
+            ?.stepsCompleted
+            ?: 0
+        lastCheckpointedSteps = resumedSteps
+
+        walkingController.startMission(
+            target = alarm.targetSteps,
+            timeoutSec = alarm.stopInactivityTimeoutSec,
+            resumeFromSteps = resumedSteps
+        )
+
         walkingController.onAudioAction = { action ->
             when (action) {
                 AudioAction.MUTE -> {
@@ -135,6 +151,7 @@ class AlarmRingingViewModel(
 
         walkingController.onProgressUpdated = { model ->
             _uiState.value = _uiState.value.copy(walkingUiModel = model)
+            checkpointProgress(model.currentSteps)
         }
 
         walkingController.onStateChanged = { state ->
@@ -151,6 +168,19 @@ class AlarmRingingViewModel(
                 delay(400)
                 walkingController.checkInactivityTimeout()
             }
+        }
+    }
+
+    /**
+     * Persists mission progress so it survives the device being powered off. Written every
+     * [CHECKPOINT_STEP_INTERVAL] steps rather than on every step — this is a synchronous disk write
+     * and step callbacks can arrive in bursts.
+     */
+    private fun checkpointProgress(currentSteps: Int) {
+        if (currentSteps - lastCheckpointedSteps < CHECKPOINT_STEP_INTERVAL) return
+        lastCheckpointedSteps = currentSteps
+        viewModelScope.launch(Dispatchers.IO) {
+            ringStateStore.updateProgress(currentSteps)
         }
     }
 
@@ -359,6 +389,11 @@ class AlarmRingingViewModel(
         inactivityTickerJob?.cancel()
         landmarkProcessor?.close()
         super.onCleared()
+    }
+
+    companion object {
+        /** Steps between progress checkpoints written to disk. */
+        private const val CHECKPOINT_STEP_INTERVAL = 5
     }
 
     class Factory(

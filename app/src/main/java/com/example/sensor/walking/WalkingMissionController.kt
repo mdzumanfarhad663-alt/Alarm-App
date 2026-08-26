@@ -75,18 +75,29 @@ class WalkingMissionController(
     var onAudioAction: ((AudioAction) -> Unit)? = null
     var onProgressUpdated: ((WalkingMissionUiModel) -> Unit)? = null
 
-    fun startMission(target: Int = targetSteps, timeoutSec: Int = (inactivityTimeoutMs / 1000).toInt()) {
+    /**
+     * @param resumeFromSteps steps already credited before an interruption (e.g. the device was
+     * powered off mid-mission). Restoring them means a reboot doesn't silently reset the user's
+     * progress to zero, and already-passed milestones don't fire their feedback a second time.
+     */
+    fun startMission(
+        target: Int = targetSteps,
+        timeoutSec: Int = (inactivityTimeoutMs / 1000).toInt(),
+        resumeFromSteps: Int = 0
+    ) {
         this.targetSteps = target
         this.inactivityTimeoutMs = timeoutSec * 1000L
-        this.currentSteps = 0
+        this.currentSteps = resumeFromSteps.coerceIn(0, (target - 1).coerceAtLeast(0))
         this.lastStepTimestampMs = 0L
         this.rawSensorCount = 0L
         this.baselineStepCount = -1L
         this.state = WalkingState.WAITING_TO_WALK
         this.alarmAudioState = "RINGING"
-        this.milestone25Fired = false
-        this.milestone50Fired = false
-        this.milestone75Fired = false
+
+        val resumedFraction = if (target > 0) this.currentSteps.toFloat() / target.toFloat() else 0f
+        this.milestone25Fired = resumedFraction >= 0.25f
+        this.milestone50Fired = resumedFraction >= 0.50f
+        this.milestone75Fired = resumedFraction >= 0.75f
 
         notifyUpdates()
     }
