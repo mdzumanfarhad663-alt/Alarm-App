@@ -23,8 +23,11 @@ class AlarmScheduler(private val context: Context) {
 
     fun scheduleAlarm(alarm: AlarmItem): Long {
         if (!alarm.isEnabled) return 0L
+        return scheduleAt(alarm, calculateNextTriggerTimeMs(alarm.hour, alarm.minute, alarm.repeatDays))
+    }
 
-        val nextTriggerMs = calculateNextTriggerTimeMs(alarm.hour, alarm.minute, alarm.repeatDays)
+    /** Arms the single pending occurrence for [alarm] (replaces any existing one for that id). */
+    fun scheduleAt(alarm: AlarmItem, nextTriggerMs: Long): Long {
         val intent = Intent(context, AlarmReceiver::class.java).apply {
             putExtra(EXTRA_ALARM_ID, alarm.id)
             putExtra(EXTRA_ALARM_TITLE, alarm.label)
@@ -79,60 +82,55 @@ class AlarmScheduler(private val context: Context) {
         const val EXTRA_ALARM_ID = "extra_alarm_id"
         const val EXTRA_ALARM_TITLE = "extra_alarm_title"
 
-        fun calculateNextTriggerTimeMs(targetHour: Int, targetMinute: Int, repeatDays: List<Int>): Long {
-            val calendar = Calendar.getInstance()
-            val now = System.currentTimeMillis()
-
-            calendar.timeInMillis = now
-            calendar.set(Calendar.HOUR_OF_DAY, targetHour)
-            calendar.set(Calendar.MINUTE, targetMinute)
+        /**
+         * Next trigger strictly after [nowMs], at [targetHour]:[targetMinute] local time in [tz].
+         * repeatDays uses 1=Mon..7=Sun; empty = one-time alarm.
+         */
+        fun calculateNextTriggerTimeMs(
+            targetHour: Int,
+            targetMinute: Int,
+            repeatDays: List<Int>,
+            nowMs: Long = System.currentTimeMillis(),
+            tz: TimeZone = TimeZone.getDefault()
+        ): Long {
+            val calendar = Calendar.getInstance(tz)
+            calendar.timeInMillis = nowMs
             calendar.set(Calendar.SECOND, 0)
             calendar.set(Calendar.MILLISECOND, 0)
-
-            if (repeatDays.isEmpty()) {
-                if (calendar.timeInMillis <= now) {
-                    calendar.add(Calendar.DAY_OF_YEAR, 1)
-                }
-                return calendar.timeInMillis
-            }
-
-            // repeatDays uses 1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat, 7=Sun
-            // Calendar uses 1=Sun, 2=Mon, 3=Tue, 4=Wed, 5=Thu, 6=Fri, 7=Sat
-            val currentCalDay = calendar.get(Calendar.DAY_OF_WEEK)
-            val currentRepeatDay = when (currentCalDay) {
-                Calendar.MONDAY -> 1
-                Calendar.TUESDAY -> 2
-                Calendar.WEDNESDAY -> 3
-                Calendar.THURSDAY -> 4
-                Calendar.FRIDAY -> 5
-                Calendar.SATURDAY -> 6
-                Calendar.SUNDAY -> 7
-                else -> 1
-            }
-
-            if (repeatDays.contains(currentRepeatDay) && calendar.timeInMillis > now) {
-                return calendar.timeInMillis
-            }
-
-            for (i in 1..7) {
-                calendar.add(Calendar.DAY_OF_YEAR, 1)
-                val dayOfWeek = calendar.get(Calendar.DAY_OF_WEEK)
-                val repDay = when (dayOfWeek) {
-                    Calendar.MONDAY -> 1
-                    Calendar.TUESDAY -> 2
-                    Calendar.WEDNESDAY -> 3
-                    Calendar.THURSDAY -> 4
-                    Calendar.FRIDAY -> 5
-                    Calendar.SATURDAY -> 6
-                    Calendar.SUNDAY -> 7
-                    else -> 1
-                }
-                if (repeatDays.contains(repDay)) {
-                    return calendar.timeInMillis
+            // Check today and the next 7 days; set the wall-clock time each day so DST shifts
+            // never move the alarm off its local time.
+            for (offset in 0..7) {
+                if (offset > 0) calendar.add(Calendar.DAY_OF_YEAR, 1)
+                calendar.set(Calendar.HOUR_OF_DAY, targetHour)
+                calendar.set(Calendar.MINUTE, targetMinute)
+                val candidate = calendar.timeInMillis
+                if (candidate <= nowMs) continue
+                if (repeatDays.isEmpty() || repeatDays.contains(toRepeatDay(calendar.get(Calendar.DAY_OF_WEEK)))) {
+                    return candidate
                 }
             }
-
             return calendar.timeInMillis
+        }
+
+        /** Next occurrence after an alarm that fired at [firedAtMs]; never the same instant. */
+        fun calculateNextAfterFire(
+            alarm: AlarmItem,
+            firedAtMs: Long,
+            nowMs: Long = System.currentTimeMillis(),
+            tz: TimeZone = TimeZone.getDefault()
+        ): Long = calculateNextTriggerTimeMs(
+            alarm.hour, alarm.minute, alarm.repeatDays,
+            maxOf(nowMs, firedAtMs) + 1_000L, tz
+        )
+
+        private fun toRepeatDay(calDay: Int): Int = when (calDay) {
+            Calendar.MONDAY -> 1
+            Calendar.TUESDAY -> 2
+            Calendar.WEDNESDAY -> 3
+            Calendar.THURSDAY -> 4
+            Calendar.FRIDAY -> 5
+            Calendar.SATURDAY -> 6
+            else -> 7
         }
     }
 }

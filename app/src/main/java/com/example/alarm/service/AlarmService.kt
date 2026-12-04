@@ -20,6 +20,7 @@ import androidx.core.app.NotificationCompat
 import com.example.AlarmActivity
 import com.example.R
 import com.example.alarm.AlarmScheduler
+import com.example.data.preferences.RingingStateStore
 
 class AlarmService : Service() {
     private var mediaPlayer: MediaPlayer? = null
@@ -36,6 +37,8 @@ class AlarmService : Service() {
         val action = intent?.action
         when (action) {
             ACTION_STOP_ALARM -> {
+                // Alarm was completed/dismissed in-app: don't re-ring after a reboot.
+                RingingStateStore(this).clear()
                 stopAlarm()
                 val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 notificationManager.cancel(NOTIFICATION_ID)
@@ -60,6 +63,7 @@ class AlarmService : Service() {
         val alarmId = intent?.getLongExtra(AlarmScheduler.EXTRA_ALARM_ID, -1L) ?: -1L
         val alarmTitle = intent?.getStringExtra(AlarmScheduler.EXTRA_ALARM_TITLE) ?: "Wake Up!"
 
+        RingingStateStore(this).markRinging(alarmId, alarmTitle)
         startForeground(NOTIFICATION_ID, buildNotification(alarmId, alarmTitle))
         startAlarmSoundAndVibration()
 

@@ -124,4 +124,46 @@ class WalkingMissionControllerTest {
         assertEquals("RINGING", controller.alarmAudioState)
         assertEquals(AudioAction.RESUME, lastAudioAction)
     }
+
+    @Test
+    fun stepCounterUsesFreshBaselinePerMission() {
+        // Cumulative count since boot is already 12000: none of those may count.
+        controller.onStepCounterEvent(12_000L, 1_000L, 1_000L)
+        assertEquals(0, controller.currentSteps)
+        controller.onStepCounterEvent(12_010L, 6_000L, 6_000L)
+        assertEquals(10, controller.currentSteps)
+
+        // Next alarm: counter continued to 15000; mission must restart from zero.
+        controller.startMission(target = 100, timeoutSec = 4)
+        assertEquals(0, controller.currentSteps)
+        controller.onStepCounterEvent(15_000L, 10_000L, 10_000L)
+        assertEquals(0, controller.currentSteps)
+        assertEquals(15_000L, controller.baselineStepCount)
+        controller.onStepCounterEvent(15_003L, 12_000L, 12_000L)
+        assertEquals(3, controller.currentSteps)
+    }
+
+    @Test
+    fun stepCounterReachingTargetDismissesExactlyOnce() {
+        var stops = 0
+        controller.onAudioAction = { if (it == AudioAction.STOP) stops++ }
+        controller.startMission(target = 50, timeoutSec = 4)
+        controller.onStepCounterEvent(500L, 1_000L, 1_000L)
+        controller.onStepCounterEvent(549L, 30_000L, 30_000L)
+        assertEquals(49, controller.currentSteps)
+        assertEquals(WalkingState.WALKING, controller.state)
+        controller.onStepCounterEvent(560L, 32_000L, 32_000L)
+        assertEquals(50, controller.currentSteps)
+        assertEquals(WalkingState.COMPLETED, controller.state)
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun resetMissionClearsStaleSteps() {
+        repeat(30) { controller.onStepDetected(1_000L + it * 500L) }
+        controller.startMission(target = 100, timeoutSec = 4)
+        assertEquals(0, controller.currentSteps)
+        assertEquals(WalkingState.WAITING_TO_WALK, controller.state)
+        assertEquals(-1L, controller.baselineStepCount)
+    }
 }

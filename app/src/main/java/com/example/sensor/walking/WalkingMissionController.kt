@@ -1,6 +1,5 @@
 package com.example.sensor.walking
 
-import kotlin.math.sqrt
 
 enum class WalkingState {
     WAITING_TO_WALK,
@@ -66,10 +65,8 @@ class WalkingMissionController(
     private var milestone50Fired = false
     private var milestone75Fired = false
 
-    // Accelerometer peak detection fields
-    private var lastAccelStepTimeMs: Long = 0L
-    private val accelMinStepIntervalMs: Long = 320L
-    private val accelThresholdMagnitude: Float = 12.2f
+    /** Rejects shaking and non-walking motion; reset at the start of every mission. */
+    val plausibilityFilter = StepPlausibilityFilter()
 
     var onStateChanged: ((WalkingState) -> Unit)? = null
     var onAudioAction: ((AudioAction) -> Unit)? = null
@@ -87,6 +84,7 @@ class WalkingMissionController(
         this.milestone25Fired = false
         this.milestone50Fired = false
         this.milestone75Fired = false
+        plausibilityFilter.reset()
 
         notifyUpdates()
     }
@@ -141,32 +139,62 @@ class WalkingMissionController(
         }
     }
 
-    fun onStepCounterEvent(sensorValue: Long, timestampMs: Long = System.currentTimeMillis()) {
-        rawSensorCount = sensorValue
-        if (baselineStepCount == -1L) {
+    /** TYPE_STEP_DETECTOR event (or other single-step candidate) at sensor time [sensorTimeMs]. */
+    fun onStepDetectorEvent(sensorTimeMs: Long, nowMs: Long = System.currentTimeMillis()) {
+        if (state == WalkingState.COMPLETED) return
+        creditSteps(plausibilityFilter.onStepCandidate(sensorTimeMs), nowMs)
+    }
+
+    /**
+     * TYPE_STEP_COUNTER reports steps since boot. The first reading of each mission is the
+     * baseline, so only steps taken during this alarm count.
+     */
+    fun onStepCounterEvent(
+        sensorValue: Long,
+        sensorTimeMs: Long = System.currentTimeMillis(),
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        if (state == WalkingState.COMPLETED) return
+        if (baselineStepCount == -1L || sensorValue < rawSensorCount) {
+            // First reading, or the counter reset (reboot): start a fresh baseline.
             baselineStepCount = sensorValue
+            rawSensorCount = sensorValue
             notifyUpdates()
             return
         }
-
-        val calculatedMissionSteps = (sensorValue - baselineStepCount).toInt().coerceAtLeast(0)
-        if (calculatedMissionSteps > currentSteps) {
-            val delta = calculatedMissionSteps - currentSteps
-            for (i in 0 until delta) {
-                onStepDetected(timestampMs)
-            }
-        } else {
+        val delta = (sensorValue - rawSensorCount).toInt()
+        rawSensorCount = sensorValue
+        if (delta <= 0) {
             notifyUpdates()
+            return
+        }
+        creditSteps(plausibilityFilter.onCounterSteps(delta, sensorTimeMs), nowMs)
+    }
+
+    /**
+     * Raw accelerometer sample. Always feeds the shake guard; only produces step candidates when
+     * the phone has no hardware pedometer.
+     */
+    fun onAccelerometerSample(
+        x: Float, y: Float, z: Float,
+        sensorTimeMs: Long = System.currentTimeMillis(),
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        if (state == WalkingState.COMPLETED) return
+        val isPeak = plausibilityFilter.onAccelerometer(x, y, z, sensorTimeMs)
+        if (isPeak && sensorType == WalkingSensorType.ACCELEROMETER_FALLBACK) {
+            onStepDetectorEvent(sensorTimeMs, nowMs)
         }
     }
 
-    fun onAccelerometerSample(x: Float, y: Float, z: Float, timestampMs: Long = System.currentTimeMillis()) {
-        val magnitude = sqrt((x * x + y * y + z * z).toDouble()).toFloat()
-        if (magnitude > accelThresholdMagnitude) {
-            if (timestampMs - lastAccelStepTimeMs >= accelMinStepIntervalMs) {
-                lastAccelStepTimeMs = timestampMs
-                onStepDetected(timestampMs)
-            }
+    private fun creditSteps(count: Int, nowMs: Long) {
+        if (count <= 0) {
+            notifyUpdates()
+            return
+        }
+        for (i in 0 until count) {
+            if (state == WalkingState.COMPLETED) break
+            onStepDetected(nowMs)
         }
     }
 

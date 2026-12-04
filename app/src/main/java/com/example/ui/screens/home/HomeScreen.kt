@@ -249,6 +249,11 @@ fun HomeScreen(
                 )
             }
 
+            // Power-off protection setting
+            item {
+                PowerOffProtectionCard()
+            }
+
             // Your Alarms Section Title
             item {
                 Text(
@@ -424,6 +429,39 @@ fun StatMetricCard(
                     color = TextSecondary
                 )
             }
+        }
+    }
+}
+
+@Composable
+fun PowerOffProtectionCard() {
+    val context = LocalContext.current
+    val store = remember { com.example.data.preferences.RingingStateStore(context) }
+    var enabled by remember { mutableStateOf(store.reRingAfterPowerOff) }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Ring again if phone is switched off",
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = {
+                        enabled = it
+                        store.reRingAfterPowerOff = it
+                    }
+                )
+            }
+            Text(
+                text = "Apps can't block the power menu. If you switch the phone off during an alarm, " +
+                    "it rings again as soon as the phone restarts. For more protection, turn on your " +
+                    "phone's own \"require unlock to power off\" option if it has one (Samsung, Xiaomi, " +
+                    "some Pixels: Settings > Security / Lock screen).",
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 4.dp)
+            )
         }
     }
 }
