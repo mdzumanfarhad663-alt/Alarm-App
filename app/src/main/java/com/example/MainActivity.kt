@@ -21,10 +21,17 @@ import com.example.ui.screens.history.HistoryScreen
 import com.example.ui.screens.history.HistoryViewModel
 import com.example.ui.screens.home.HomeScreen
 import com.example.ui.screens.home.HomeViewModel
+import com.example.ui.screens.bedtime.BedtimeScreen
 import com.example.ui.screens.onboarding.OnboardingScreen
+import com.example.ui.screens.reliability.ReliabilityScreen
 import com.example.ui.theme.RepRiseTheme
 
 class MainActivity : ComponentActivity() {
+    override fun onResume() {
+        super.onResume()
+        (application as RepRiseApp).runHealthCheck("app opened")
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -65,7 +72,9 @@ fun RepRiseNavHost(app: RepRiseApp) {
                 onNavigateToCreateAlarm = { navController.navigate("alarm_edit/0") },
                 onNavigateToEditAlarm = { alarmId -> navController.navigate("alarm_edit/$alarmId") },
                 onNavigateToStats = { navController.navigate("stats") },
-                onNavigateToPermissions = { navController.navigate("onboarding") }
+                onNavigateToPermissions = { navController.navigate("onboarding") },
+                onNavigateToReliability = { navController.navigate("reliability") },
+                onNavigateToBedtime = { navController.navigate("bedtime") }
             )
         }
 
@@ -95,6 +104,14 @@ fun RepRiseNavHost(app: RepRiseApp) {
                 viewModel = statsViewModel,
                 onNavigateBack = { navController.popBackStack() }
             )
+        }
+
+        composable("reliability") {
+            ReliabilityScreen(onNavigateBack = { navController.popBackStack() })
+        }
+
+        composable("bedtime") {
+            BedtimeScreen(onNavigateBack = { navController.popBackStack() })
         }
 
         composable("onboarding") {

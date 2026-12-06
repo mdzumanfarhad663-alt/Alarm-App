@@ -6,8 +6,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.example.alarm.AlarmHealthCheck
 import com.example.alarm.AlarmScheduler
-import com.example.data.database.AppDatabase
+import com.example.bedtime.BedtimeScheduler
 import com.example.data.preferences.RingingStateStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,12 +29,8 @@ class BootReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val db = AppDatabase.getInstance(context)
-                val scheduler = AlarmScheduler(context)
-                for (alarm in db.alarmDao().getEnabledAlarmsSync()) {
-                    val nextTriggerMs = scheduler.scheduleAlarm(alarm)
-                    db.alarmDao().updateAlarm(alarm.copy(nextTriggerTimeMs = nextTriggerMs))
-                }
+                AlarmHealthCheck.ensureAllScheduled(context, action.substringAfterLast('.'))
+                BedtimeScheduler.ensure(context)
             } catch (e: Exception) {
                 e.printStackTrace()
             } finally {

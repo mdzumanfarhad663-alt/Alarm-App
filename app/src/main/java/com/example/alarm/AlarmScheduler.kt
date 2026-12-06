@@ -123,6 +123,20 @@ class AlarmScheduler(private val context: Context) {
             maxOf(nowMs, firedAtMs) + 1_000L, tz
         )
 
+        /** "Daily", "Weekdays", "Weekends", "Once" or e.g. "Mon, Wed, Fri". */
+        fun repeatLabel(repeatDays: List<Int>): String {
+            val set = repeatDays.toSet()
+            return when {
+                set.isEmpty() -> "Once"
+                set == (1..7).toSet() -> "Daily"
+                set == (1..5).toSet() -> "Weekdays"
+                set == setOf(6, 7) -> "Weekends"
+                else -> set.sorted().joinToString(", ") {
+                    listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[it - 1]
+                }
+            }
+        }
+
         private fun toRepeatDay(calDay: Int): Int = when (calDay) {
             Calendar.MONDAY -> 1
             Calendar.TUESDAY -> 2

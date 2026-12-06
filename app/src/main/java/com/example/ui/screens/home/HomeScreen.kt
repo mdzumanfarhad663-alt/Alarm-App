@@ -33,6 +33,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.AlarmItem
 import com.example.data.model.ExerciseType
+import com.example.alarm.AlarmScheduler
 import com.example.ui.components.AlarmCard
 import com.example.ui.components.formatTime
 import com.example.ui.theme.NeonCyan
@@ -47,6 +48,8 @@ fun HomeScreen(
     onNavigateToEditAlarm: (Long) -> Unit,
     onNavigateToStats: () -> Unit,
     onNavigateToPermissions: () -> Unit,
+    onNavigateToReliability: () -> Unit = {},
+    onNavigateToBedtime: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -249,6 +252,22 @@ fun HomeScreen(
                 )
             }
 
+            // Alarm reliability + bedtime lock entry points
+            item {
+                ShortcutCard(
+                    title = "Alarm health check",
+                    subtitle = "Make sure alarms ring every day (important on Xiaomi phones)",
+                    onClick = onNavigateToReliability
+                )
+            }
+            item {
+                ShortcutCard(
+                    title = "Bedtime lock",
+                    subtitle = "Block distracting apps at night; keep WhatsApp, calls and work apps",
+                    onClick = onNavigateToBedtime
+                )
+            }
+
             // Power-off protection setting
             item {
                 PowerOffProtectionCard()
@@ -354,6 +373,15 @@ fun NextAlarmCard(
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Medium,
                             color = NeonOrange
+                        )
+                        val nextMs = AlarmScheduler.calculateNextTriggerTimeMs(
+                            nextAlarm.hour, nextAlarm.minute, nextAlarm.repeatDays
+                        )
+                        Text(
+                            text = "Next ring: " + java.text.SimpleDateFormat("EEE d MMM, h:mm a", java.util.Locale.getDefault())
+                                .format(java.util.Date(nextMs)) + " (" + AlarmScheduler.repeatLabel(nextAlarm.repeatDays) + ")",
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
 
@@ -462,6 +490,16 @@ fun PowerOffProtectionCard() {
                 fontSize = 12.sp,
                 modifier = Modifier.padding(top = 4.dp)
             )
+        }
+    }
+}
+
+@Composable
+fun ShortcutCard(title: String, subtitle: String, onClick: () -> Unit) {
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(text = title, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text(text = subtitle, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
         }
     }
 }

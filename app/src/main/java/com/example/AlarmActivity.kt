@@ -2,6 +2,7 @@ package com.example
 
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -11,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.ViewModelProvider
 import com.example.alarm.AlarmScheduler
+import com.example.alarm.receiver.AlarmReceiver
 import com.example.ui.screens.alarm_ring.AlarmRingingScreen
 import com.example.ui.screens.alarm_ring.AlarmRingingViewModel
 import com.example.ui.theme.RepRiseTheme
@@ -34,7 +36,10 @@ class AlarmActivity : ComponentActivity() {
             alarmRepository = app.alarmRepository,
             historyRepository = app.historyRepository
         )
-        viewModel = ViewModelProvider(this, factory)[AlarmRingingViewModel::class.java]
+        // One ViewModel per ring: a leftover screen from yesterday's alarm must never be reused.
+        val ringToken = intent.getLongExtra(AlarmReceiver.EXTRA_RING_TOKEN, 0L)
+        viewModel = ViewModelProvider(this, factory)
+            .get("ring_${alarmId}_$ringToken", AlarmRingingViewModel::class.java)
 
         // Strict Mode: Intercept Back button so user cannot back out of ringing alarm
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -51,6 +56,15 @@ class AlarmActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val oldToken = this.intent.getLongExtra(AlarmReceiver.EXTRA_RING_TOKEN, 0L)
+        val newToken = intent.getLongExtra(AlarmReceiver.EXTRA_RING_TOKEN, 0L)
+        setIntent(intent)
+        // A new ring arrived while an older ringing/summary screen was still open: rebuild.
+        if (newToken != oldToken) recreate()
     }
 
     private fun turnScreenOnAndShowOnKeyguard() {

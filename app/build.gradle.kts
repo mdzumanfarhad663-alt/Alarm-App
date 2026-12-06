@@ -98,6 +98,7 @@ dependencies {
   implementation(libs.androidx.navigation.compose)
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
+  implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.coil.compose)
   implementation("com.google.mediapipe:tasks-vision:0.10.14")
   implementation(libs.converter.moshi)
