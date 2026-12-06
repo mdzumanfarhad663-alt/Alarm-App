@@ -50,6 +50,7 @@ fun HomeScreen(
     onNavigateToPermissions: () -> Unit,
     onNavigateToReliability: () -> Unit = {},
     onNavigateToBedtime: () -> Unit = {},
+    onNavigateToTest: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -265,6 +266,14 @@ fun HomeScreen(
                     title = "Bedtime lock",
                     subtitle = "Block distracting apps at night; keep WhatsApp, calls and work apps",
                     onClick = onNavigateToBedtime
+                )
+            }
+
+            item {
+                ShortcutCard(
+                    title = "Test mode",
+                    subtitle = "Try the alarm, bedtime lock and protection with short timers",
+                    onClick = onNavigateToTest
                 )
             }
 

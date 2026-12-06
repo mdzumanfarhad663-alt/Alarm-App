@@ -114,4 +114,28 @@ class BedtimePolicyTest {
         assertEquals("Once", AlarmScheduler.repeatLabel(emptyList()))
         assertEquals("Mon, Wed", AlarmScheduler.repeatLabel(listOf(3, 1)))
     }
+
+    @Test
+    fun testWindowLocksEvenWhenBedtimeOffAndEndsByItself() {
+        val t = at(7, 14, 0)
+        val test = config.copy(enabled = false, testStartMs = t, testUntilMs = t + 5 * 60_000)
+        assertTrue(BedtimePolicy.shouldBlock(t + 60_000, tz, "com.facebook.katana", test, BedtimeRuntime(), own))
+        assertFalse(BedtimePolicy.shouldBlock(t + 60_000, tz, "com.whatsapp", test, BedtimeRuntime(), own))
+        assertFalse(BedtimePolicy.canEditSettings(t + 60_000, tz, test))
+        assertFalse(BedtimePolicy.shouldBlock(t + 5 * 60_000, tz, "com.facebook.katana", test, BedtimeRuntime(), own))
+        assertTrue(BedtimePolicy.canEditSettings(t + 5 * 60_000, tz, test))
+    }
+
+    @Test
+    fun weakeningDetection() {
+        assertTrue(BedtimePolicy.isWeakening(config, config.copy(enabled = false)))
+        assertTrue(BedtimePolicy.isWeakening(config, config.copy(startMinute = 0)))
+        assertTrue(BedtimePolicy.isWeakening(config, config.copy(strictMinutes = 30)))
+        assertTrue(BedtimePolicy.isWeakening(config, config.copy(allowedPackages = config.allowedPackages + "com.facebook.katana")))
+        assertTrue(BedtimePolicy.isWeakening(config, config.copy(emergencyPassesPerNight = 3)))
+        assertFalse(BedtimePolicy.isWeakening(config, config.copy(strictMinutes = 0)))
+        assertFalse(BedtimePolicy.isWeakening(config, config.copy(allowedPackages = setOf("com.whatsapp"))))
+        assertFalse(BedtimePolicy.isWeakening(config, config.copy(emergencyPassesPerNight = 1, emergencySteps = 100)))
+        assertFalse(BedtimePolicy.isWeakening(config.copy(enabled = false), config))
+    }
 }

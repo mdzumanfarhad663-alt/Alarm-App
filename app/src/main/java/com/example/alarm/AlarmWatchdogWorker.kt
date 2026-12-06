@@ -14,6 +14,7 @@ class AlarmWatchdogWorker(context: Context, params: WorkerParameters) : Coroutin
     override suspend fun doWork(): Result {
         AlarmHealthCheck.ensureAllScheduled(applicationContext, "watchdog")
         BedtimeScheduler.ensure(applicationContext)
+        com.example.protection.ProtectionAlert.checkAndNotify(applicationContext)
         return Result.success()
     }
 

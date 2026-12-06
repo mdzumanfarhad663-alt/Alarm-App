@@ -19,7 +19,9 @@ class BedtimeSettings(context: Context) {
                 blockSettings = prefs.getBoolean("block_settings", d.blockSettings),
                 emergencySteps = prefs.getInt("em_steps", d.emergencySteps),
                 emergencyMinutes = prefs.getInt("em_minutes", d.emergencyMinutes),
-                emergencyPassesPerNight = prefs.getInt("em_passes", d.emergencyPassesPerNight)
+                emergencyPassesPerNight = prefs.getInt("em_passes", d.emergencyPassesPerNight),
+                testStartMs = prefs.getLong("test_start", 0L),
+                testUntilMs = prefs.getLong("test_until", 0L)
             )
         }
         set(c) {
@@ -34,6 +36,8 @@ class BedtimeSettings(context: Context) {
                 .putInt("em_steps", c.emergencySteps)
                 .putInt("em_minutes", c.emergencyMinutes)
                 .putInt("em_passes", c.emergencyPassesPerNight)
+                .putLong("test_start", c.testStartMs)
+                .putLong("test_until", c.testUntilMs)
                 .putBoolean("initialized", true)
                 .apply()
         }

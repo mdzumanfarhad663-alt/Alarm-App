@@ -17,7 +17,10 @@ data class BedtimeConfig(
     val blockSettings: Boolean = true,
     val emergencySteps: Int = 50,
     val emergencyMinutes: Int = 5,
-    val emergencyPassesPerNight: Int = 2
+    val emergencyPassesPerNight: Int = 2,
+    /** Test mode: a short lock from [testStartMs] until [testUntilMs] (strict, ends by itself). */
+    val testStartMs: Long = 0L,
+    val testUntilMs: Long = 0L
 )
 
 /** State for the current night. */
@@ -64,7 +67,11 @@ object BedtimePolicy {
     }
 
     /** Start instant of the bedtime window that contains [nowMs], or null if not in a window. */
+    fun isTestActive(nowMs: Long, config: BedtimeConfig): Boolean =
+        nowMs >= config.testStartMs && nowMs < config.testUntilMs
+
     fun activeWindowStartMs(nowMs: Long, tz: TimeZone, config: BedtimeConfig): Long? {
+        if (isTestActive(nowMs, config)) return config.testStartMs
         if (!config.enabled) return null
         val cal = Calendar.getInstance(tz).apply { timeInMillis = nowMs }
         val minuteOfDay = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
@@ -103,6 +110,7 @@ object BedtimePolicy {
 
     /** When strict mode stops protecting the settings tonight; null if settings can be edited now. */
     fun settingsLockedUntilMs(nowMs: Long, tz: TimeZone, config: BedtimeConfig): Long? {
+        if (isTestActive(nowMs, config)) return config.testUntilMs
         if (!config.enabled || !config.strict) return null
         val windowStart = activeWindowStartMs(nowMs, tz, config) ?: return null
         val until = if (config.strictMinutes <= 0) {
@@ -128,4 +136,20 @@ object BedtimePolicy {
         val rt = runtimeFor(windowStart, stored)
         return rt.copy(passesUsed = rt.passesUsed + 1, graceUntilMs = nowMs + config.emergencyMinutes * MINUTE_MS)
     }
+
+    /** True if [new] is easier to escape than [old] (needs an unlock while protection is locked). */
+    fun isWeakening(old: BedtimeConfig, new: BedtimeConfig): Boolean {
+        if (old.enabled && !new.enabled) return true
+        if (old.enabled && (old.startMinute != new.startMinute || old.endMinute != new.endMinute)) return true
+        if (old.strict && !new.strict) return true
+        if (old.strict && new.strict && strictStrength(new.strictMinutes) < strictStrength(old.strictMinutes)) return true
+        if (old.blockSettings && !new.blockSettings) return true
+        if (new.emergencyPassesPerNight > old.emergencyPassesPerNight) return true
+        if (new.emergencySteps < old.emergencySteps) return true
+        if (new.emergencyMinutes > old.emergencyMinutes) return true
+        if (!old.allowedPackages.containsAll(new.allowedPackages)) return true
+        return false
+    }
+
+    private fun strictStrength(minutes: Int) = if (minutes <= 0) Int.MAX_VALUE else minutes
 }

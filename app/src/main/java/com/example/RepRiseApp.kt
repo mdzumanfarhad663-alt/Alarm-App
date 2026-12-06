@@ -40,6 +40,7 @@ class RepRiseApp : Application() {
             try {
                 AlarmHealthCheck.ensureAllScheduled(this@RepRiseApp, reason)
                 BedtimeScheduler.ensure(this@RepRiseApp)
+                com.example.protection.ProtectionAlert.checkAndNotify(this@RepRiseApp)
             } catch (e: Exception) {
                 e.printStackTrace()
             }

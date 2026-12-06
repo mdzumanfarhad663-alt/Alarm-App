@@ -5,5 +5,4 @@
     android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"
     android:canRetrieveWindowContent="true"
     android:description="@string/short_form_blocker_description"
-    android:notificationTimeout="200"
-    android:packageNames="com.google.android.youtube,com.instagram.android,com.facebook.katana" />
+    android:notificationTimeout="200" />

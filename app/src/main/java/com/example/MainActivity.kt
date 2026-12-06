@@ -24,6 +24,7 @@ import com.example.ui.screens.home.HomeViewModel
 import com.example.ui.screens.bedtime.BedtimeScreen
 import com.example.ui.screens.onboarding.OnboardingScreen
 import com.example.ui.screens.reliability.ReliabilityScreen
+import com.example.ui.screens.test.TestModeScreen
 import com.example.ui.theme.RepRiseTheme
 
 class MainActivity : ComponentActivity() {
@@ -74,7 +75,8 @@ fun RepRiseNavHost(app: RepRiseApp) {
                 onNavigateToStats = { navController.navigate("stats") },
                 onNavigateToPermissions = { navController.navigate("onboarding") },
                 onNavigateToReliability = { navController.navigate("reliability") },
-                onNavigateToBedtime = { navController.navigate("bedtime") }
+                onNavigateToBedtime = { navController.navigate("bedtime") },
+                onNavigateToTest = { navController.navigate("test") }
             )
         }
 
@@ -108,6 +110,10 @@ fun RepRiseNavHost(app: RepRiseApp) {
 
         composable("reliability") {
             ReliabilityScreen(onNavigateBack = { navController.popBackStack() })
+        }
+
+        composable("test") {
+            TestModeScreen(onNavigateBack = { navController.popBackStack() })
         }
 
         composable("bedtime") {

@@ -46,6 +46,13 @@ import com.example.bedtime.BedtimePolicy
 import com.example.bedtime.BedtimeScheduler
 import com.example.bedtime.BedtimeSettings
 import android.provider.Settings
+import android.widget.Toast
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.KeyboardType
+import com.example.protection.ProtectionPolicy
+import com.example.protection.ProtectionSettings
+import com.example.protection.ProtectionState
 import com.example.protection.RepRiseDeviceAdmin
 import com.example.protection.ShortFormBlockerService
 import com.example.protection.ShortFormDetector
@@ -91,8 +98,21 @@ fun BedtimeScreen(onNavigateBack: () -> Unit) {
     val blockerOn = remember(refresh) { ShortFormBlockerService.isEnabled(context) }
     val shortForm = remember { ShortFormSettings(context) }
 
+    val protection = remember { ProtectionSettings(context) }
+    var protState by remember(refresh) { mutableStateOf(protection.current()) }
+    val protLocked = ProtectionPolicy.isLocked(protState, System.currentTimeMillis())
+
+    fun blockedByProtection(): Boolean {
+        Toast.makeText(
+            context, "Protection is locked. Request an unlock and wait ${protState.delayHours} h first.",
+            Toast.LENGTH_LONG
+        ).show()
+        return true
+    }
+
     fun save(new: BedtimeConfig) {
         if (!canEdit) return
+        if (protLocked && BedtimePolicy.isWeakening(config, new) && blockedByProtection()) return
         config = new
         settings.config = new
         BedtimeScheduler.ensure(context)
@@ -139,6 +159,17 @@ fun BedtimeScreen(onNavigateBack: () -> Unit) {
                 }
             }
 
+            item {
+                ProtectionLockCard(
+                    state = protState,
+                    serviceOn = blockerOn,
+                    onChange = { new ->
+                        protection.state = new
+                        protState = protection.current()
+                        com.example.protection.ProtectionAlert.checkAndNotify(context)
+                    }
+                )
+            }
             item {
                 SettingRow("Bedtime lock on", config.enabled, canEdit) { save(config.copy(enabled = it)) }
             }
@@ -194,7 +225,7 @@ fun BedtimeScreen(onNavigateBack: () -> Unit) {
                     title = "Block Reels & Shorts",
                     on = blockerOn,
                     body = "YouTube, Instagram and Facebook stay usable; their Shorts/Reels are closed " +
-                        "automatically. Turn on \"RepRise Reels & Shorts blocker\" in Accessibility " +
+                        "automatically. Turn on \"RepRise protection\" in Accessibility " +
                         "(on Xiaomi: Settings > Additional settings > Accessibility > Downloaded apps). " +
                         "Blocked today: ${shortForm.blockedToday()}",
                     buttonText = "Open Accessibility settings",
@@ -213,10 +244,14 @@ fun BedtimeScreen(onNavigateBack: () -> Unit) {
                         ShortFormDetector.FACEBOOK to "Block Facebook Reels (best effort)"
                     )) {
                         var on by remember(refresh) { mutableStateOf(shortForm.isBlocked(pkg)) }
-                        SettingRow(label, on, canEdit) { on = it; shortForm.setBlocked(pkg, it) }
+                        SettingRow(label, on, canEdit) {
+                            if (!it && protLocked && blockedByProtection()) return@SettingRow
+                            on = it; shortForm.setBlocked(pkg, it)
+                        }
                     }
                     var onlyNight by remember(refresh) { mutableStateOf(shortForm.onlyDuringBedtime) }
                     SettingRow("Only during bedtime (off = all day)", onlyNight, canEdit) {
+                        if (it && protLocked && blockedByProtection()) return@SettingRow
                         onlyNight = it; shortForm.onlyDuringBedtime = it
                     }
                 }
@@ -237,6 +272,78 @@ fun BedtimeScreen(onNavigateBack: () -> Unit) {
                         }
                     )
                     Text(app.label)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProtectionLockCard(state: ProtectionState, serviceOn: Boolean, onChange: (ProtectionState) -> Unit) {
+    val now = System.currentTimeMillis()
+    val locked = ProtectionPolicy.isLocked(state, now)
+    val unlockAt = ProtectionPolicy.unlockAt(state, now)
+    val fmt = SimpleDateFormat("EEE h:mm a", Locale.getDefault())
+    var customText by remember { mutableStateOf("") }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val status = when {
+                !ProtectionPolicy.isActive(state, now) -> "OFF"
+                locked && unlockAt != null -> "LOCKED (unlock opens ${fmt.format(Date(unlockAt))})"
+                locked -> "LOCKED"
+                else -> "UNLOCKED until ${fmt.format(Date((unlockAt ?: now) + ProtectionPolicy.WINDOW_MS))}"
+            }
+            Text("Settings protection: $status", fontWeight = FontWeight.Bold)
+            if (ProtectionPolicy.inPractice(state, now)) Text("Practice mode: 1-minute wait.", fontSize = 13.sp)
+            Text(
+                "When locked, RepRise's permission pages in Settings are closed automatically, and " +
+                    "nothing in this app can be made weaker. To change something: Request unlock, wait " +
+                    "${state.delayHours} h, then you have 15 minutes.",
+                fontSize = 13.sp
+            )
+            if (!serviceOn) Text(
+                "Needs the RepRise protection service ON in Accessibility (see below).",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.error
+            )
+            SettingRow("Protection on", state.enabled, enabled = !state.enabled || !locked) {
+                onChange(state.copy(enabled = it, requestedAtMs = 0L))
+            }
+            Text("Wait before unlocking", fontSize = 14.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (h in ProtectionPolicy.PRESET_HOURS) {
+                    FilterChip(
+                        selected = state.delayHours == h,
+                        enabled = ProtectionPolicy.canChangeDelay(state, now, h),
+                        onClick = { onChange(state.copy(delayHours = h)) },
+                        label = { Text("$h h") }
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = customText,
+                    onValueChange = { customText = it.filter(Char::isDigit).take(3) },
+                    label = { Text("Custom hours (1-168)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f)
+                )
+                val custom = customText.toIntOrNull()
+                Button(
+                    enabled = custom != null && ProtectionPolicy.canChangeDelay(state, now, custom),
+                    onClick = { custom?.let { onChange(state.copy(delayHours = it)) } }
+                ) { Text("Set") }
+            }
+            if (locked && ProtectionPolicy.isActive(state, now)) {
+                if (state.requestedAtMs == 0L) {
+                    Button(onClick = { onChange(state.copy(requestedAtMs = System.currentTimeMillis())) }) {
+                        Text("Request unlock")
+                    }
+                } else {
+                    OutlinedButton(onClick = { onChange(state.copy(requestedAtMs = 0L)) }) {
+                        Text("Cancel unlock request")
+                    }
                 }
             }
         }

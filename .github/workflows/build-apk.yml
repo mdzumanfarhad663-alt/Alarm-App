@@ -45,8 +45,16 @@ jobs:
           gradle-version: '9.3.1'
 
       - name: Create temporary debug keystore
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
         run: |
+          # A fixed key (repo secret) lets new builds install over old ones and keep data.
+          if [ -n "$DEBUG_KEYSTORE_B64" ]; then
+            echo "$DEBUG_KEYSTORE_B64" | base64 -d > ./debug.keystore
+            echo "Using fixed debug keystore from secret."
+          fi
           if [ ! -f "./debug.keystore" ]; then
+            echo "::warning::DEBUG_KEYSTORE_B64 secret not set: using a random key (uninstall needed to update)."
             echo "Generating debug.keystore..."
             keytool -genkey -v \
               -keystore ./debug.keystore \

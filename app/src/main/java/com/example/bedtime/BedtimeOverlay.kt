@@ -21,6 +21,7 @@ import java.util.Locale
 class BedtimeOverlay(
     private val context: Context,
     private val config: BedtimeConfig,
+    private val windowType: Int? = null,
     private val onLaunchAllowed: () -> Unit
 ) {
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -61,7 +62,7 @@ class BedtimeOverlay(
 
     private fun params(): WindowManager.LayoutParams {
         @Suppress("DEPRECATION")
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+        val type = windowType ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         else WindowManager.LayoutParams.TYPE_PHONE
         return WindowManager.LayoutParams(
@@ -85,7 +86,10 @@ class BedtimeOverlay(
         clock = text("", 56f, true).also { column.addView(it) }
         column.addView(text("Bedtime. Put the phone down and sleep.", 20f, true))
         val endText = "%d:%02d".format(config.endMinute / 60, config.endMinute % 60)
-        column.addView(text("Lock ends at $endText. Your phone keeps calls and the apps you allowed.", 15f, false))
+        val endsText = if (BedtimePolicy.isTestActive(System.currentTimeMillis(), config))
+            "TEST lock: ends by itself in a few minutes."
+        else "Lock ends at $endText. Your phone keeps calls and the apps you allowed."
+        column.addView(text(endsText, 15f, false))
 
         column.addView(text("Allowed apps", 16f, true).apply { setPadding(0, pad, 0, pad / 3) })
         val pm = context.packageManager

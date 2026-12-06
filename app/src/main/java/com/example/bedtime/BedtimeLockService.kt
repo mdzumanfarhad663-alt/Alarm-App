@@ -79,6 +79,11 @@ class BedtimeLockService : Service() {
             stopEverything()
             return
         }
+        // The accessibility service draws the cover itself when it's running.
+        if (com.example.protection.ShortFormBlockerService.instance != null) {
+            overlay?.hide()
+            return
+        }
         val fg = foregroundPackage(now)
         val block = now >= suppressUntilMs &&
             BedtimePolicy.shouldBlock(now, tz, fg, config, settings.runtime, packageName, extraAllowed)
