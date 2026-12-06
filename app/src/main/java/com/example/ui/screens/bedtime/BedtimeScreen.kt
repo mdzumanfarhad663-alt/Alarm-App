@@ -45,6 +45,11 @@ import com.example.bedtime.BedtimeConfig
 import com.example.bedtime.BedtimePolicy
 import com.example.bedtime.BedtimeScheduler
 import com.example.bedtime.BedtimeSettings
+import android.provider.Settings
+import com.example.protection.RepRiseDeviceAdmin
+import com.example.protection.ShortFormBlockerService
+import com.example.protection.ShortFormDetector
+import com.example.protection.ShortFormSettings
 import com.example.ui.screens.reliability.ReliabilityChecks
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -82,6 +87,9 @@ fun BedtimeScreen(onNavigateBack: () -> Unit) {
     val canEdit = lockedUntil == null
     val hasUsage = remember(refresh) { ReliabilityChecks.hasUsageAccess(context) }
     val hasOverlay = remember(refresh) { ReliabilityChecks.canDrawOverlays(context) }
+    val adminOn = remember(refresh) { RepRiseDeviceAdmin.isActive(context) }
+    val blockerOn = remember(refresh) { ShortFormBlockerService.isEnabled(context) }
+    val shortForm = remember { ShortFormSettings(context) }
 
     fun save(new: BedtimeConfig) {
         if (!canEdit) return
@@ -172,6 +180,49 @@ fun BedtimeScreen(onNavigateBack: () -> Unit) {
             }
 
             item {
+                ProtectionCard(
+                    title = "Uninstall protection",
+                    on = adminOn,
+                    body = "Stops RepRise being uninstalled. To remove it later, turn this off in " +
+                        "Settings > Device admin apps (blocked during strict bedtime).",
+                    buttonText = "Turn on",
+                    onClick = { context.startActivity(RepRiseDeviceAdmin.enableIntent(context)) }
+                )
+            }
+            item {
+                ProtectionCard(
+                    title = "Block Reels & Shorts",
+                    on = blockerOn,
+                    body = "YouTube, Instagram and Facebook stay usable; their Shorts/Reels are closed " +
+                        "automatically. Turn on \"RepRise Reels & Shorts blocker\" in Accessibility " +
+                        "(on Xiaomi: Settings > Additional settings > Accessibility > Downloaded apps). " +
+                        "Blocked today: ${shortForm.blockedToday()}",
+                    buttonText = "Open Accessibility settings",
+                    onClick = {
+                        context.startActivity(
+                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                )
+            }
+            item {
+                Column {
+                    for ((pkg, label) in listOf(
+                        ShortFormDetector.YOUTUBE to "Block YouTube Shorts",
+                        ShortFormDetector.INSTAGRAM to "Block Instagram Reels",
+                        ShortFormDetector.FACEBOOK to "Block Facebook Reels (best effort)"
+                    )) {
+                        var on by remember(refresh) { mutableStateOf(shortForm.isBlocked(pkg)) }
+                        SettingRow(label, on, canEdit) { on = it; shortForm.setBlocked(pkg, it) }
+                    }
+                    var onlyNight by remember(refresh) { mutableStateOf(shortForm.onlyDuringBedtime) }
+                    SettingRow("Only during bedtime (off = all day)", onlyNight, canEdit) {
+                        onlyNight = it; shortForm.onlyDuringBedtime = it
+                    }
+                }
+            }
+
+            item {
                 Text("Apps allowed during bedtime", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
                 Text("Phone calls and SMS are always allowed.", fontSize = 12.sp)
             }
@@ -188,6 +239,17 @@ fun BedtimeScreen(onNavigateBack: () -> Unit) {
                     Text(app.label)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ProtectionCard(title: String, on: Boolean, body: String, buttonText: String, onClick: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("$title: ${if (on) "ON" else "OFF"}", fontWeight = FontWeight.Bold)
+            Text(body, fontSize = 13.sp)
+            if (!on) Button(onClick = onClick) { Text(buttonText) }
         }
     }
 }

@@ -110,6 +110,35 @@
             android:excludeFromRecents="true"
             android:theme="@style/Theme.MyApplication" />
 
+        <!-- Uninstall protection -->
+        <receiver
+            android:name=".protection.RepRiseDeviceAdmin"
+            android:exported="true"
+            android:label="@string/device_admin_label"
+            android:description="@string/device_admin_description"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Reels / Shorts blocker -->
+        <service
+            android:name=".protection.ShortFormBlockerService"
+            android:exported="false"
+            android:label="@string/short_form_blocker_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/short_form_blocker" />
+        </service>
+
     </application>
 
 </manifest>

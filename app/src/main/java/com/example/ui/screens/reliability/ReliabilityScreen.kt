@@ -70,6 +70,10 @@ fun ReliabilityScreen(onNavigateBack: () -> Unit) {
                 ReliabilityChecks.canUseFullScreen(context), open = ReliabilityChecks::openFullScreen))
             add(CheckItem("Battery: unrestricted", "Stops Android putting the app to sleep at night.",
                 ReliabilityChecks.ignoresBatteryOptimizations(context), open = ReliabilityChecks::openBatteryExemption))
+            add(CheckItem("Uninstall protection", "Stops the app (and your alarms/bedtime lock) being uninstalled on impulse.",
+                com.example.protection.RepRiseDeviceAdmin.isActive(context),
+                open = { it.startActivity(com.example.protection.RepRiseDeviceAdmin.enableIntent(it)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }))
             if (ReliabilityChecks.isXiaomi) {
                 add(CheckItem("Xiaomi: Autostart ON",
                     "MOST IMPORTANT. Without Autostart, MIUI/HyperOS blocks the alarm when the app is not open. Turn RepRise ON.",

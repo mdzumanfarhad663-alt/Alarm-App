@@ -1,3 +1,7 @@
 <resources>
     <string name="app_name">RepRise</string>
+    <string name="short_form_blocker_label">RepRise Reels &amp; Shorts blocker</string>
+    <string name="short_form_blocker_description">Blocks Reels and Shorts in YouTube, Instagram and Facebook by pressing Back when one opens. It only looks at the screen layout of those three apps. Nothing is stored or sent anywhere.</string>
+    <string name="device_admin_label">RepRise uninstall protection</string>
+    <string name="device_admin_description">Prevents RepRise from being uninstalled while protection is on. It asks for no other powers.</string>
 </resources>
