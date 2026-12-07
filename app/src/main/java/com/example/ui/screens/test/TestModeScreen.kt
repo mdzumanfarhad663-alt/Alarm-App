@@ -136,7 +136,8 @@ fun TestModeScreen(onNavigateBack: () -> Unit) {
                 TestCard(
                     "4. Reels & Shorts",
                     "Protection service: ${if (on) "ON" else "OFF"}. Blocked today: ${ShortFormSettings(context).blockedToday()}. " +
-                        "Open Shorts in YouTube: it should close with a message.",
+                        "Open Shorts in YouTube: it should close with a message." +
+                        if (on) "" else "\n\n" + com.example.ui.screens.reliability.ReliabilityChecks.RESTRICTED_SETTINGS_HELP,
                     "Open YouTube"
                 ) {
                     val launch = context.packageManager.getLaunchIntentForPackage(ShortFormDetector.YOUTUBE)

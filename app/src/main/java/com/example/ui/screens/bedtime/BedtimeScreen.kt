@@ -236,6 +236,16 @@ fun BedtimeScreen(onNavigateBack: () -> Unit) {
                     }
                 )
             }
+            if (!blockerOn) item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(ReliabilityChecks.RESTRICTED_SETTINGS_HELP, fontSize = 13.sp)
+                        OutlinedButton(onClick = { ReliabilityChecks.openAppDetails(context) }) {
+                            Text("Open RepRise app info")
+                        }
+                    }
+                }
+            }
             item {
                 Column {
                     for ((pkg, label) in listOf(
