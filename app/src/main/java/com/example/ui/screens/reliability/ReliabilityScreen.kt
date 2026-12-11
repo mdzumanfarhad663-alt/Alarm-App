@@ -70,11 +70,6 @@ fun ReliabilityScreen(onNavigateBack: () -> Unit) {
                 ReliabilityChecks.canUseFullScreen(context), open = ReliabilityChecks::openFullScreen))
             add(CheckItem("Battery: unrestricted", "Stops Android putting the app to sleep at night.",
                 ReliabilityChecks.ignoresBatteryOptimizations(context), open = ReliabilityChecks::openBatteryExemption))
-            add(CheckItem("RepRise protection ON (Accessibility)",
-                "Needed for the bedtime lock, Reels/Shorts blocking and Settings protection. " +
-                    ReliabilityChecks.RESTRICTED_SETTINGS_HELP,
-                com.example.protection.ShortFormBlockerService.isEnabled(context),
-                open = ReliabilityChecks::openAppDetails))
             add(CheckItem("Uninstall protection", "Stops the app (and your alarms/bedtime lock) being uninstalled on impulse.",
                 com.example.protection.RepRiseDeviceAdmin.isActive(context),
                 open = { it.startActivity(com.example.protection.RepRiseDeviceAdmin.enableIntent(it)

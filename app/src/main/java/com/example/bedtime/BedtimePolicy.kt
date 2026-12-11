@@ -13,8 +13,6 @@ data class BedtimeConfig(
     val strict: Boolean = true,
     /** Minutes after the lock starts during which it can't be turned off/changed. 0 = all night. */
     val strictMinutes: Int = 60,
-    /** Block the Settings and Security apps too, so the lock can't be bypassed by force-stopping. */
-    val blockSettings: Boolean = true,
     val emergencySteps: Int = 50,
     val emergencyMinutes: Int = 5,
     val emergencyPassesPerNight: Int = 2,
@@ -50,7 +48,7 @@ object BedtimePolicy {
         "com.android.camera" // unlocking the screen can briefly show it; harmless
     )
 
-    /** Apps that could be used to switch the lock off; blocked when [BedtimeConfig.blockSettings]. */
+    /** Settings and system security apps: always usable during the lock. */
     val SETTINGS_APPS = setOf(
         "com.android.settings",
         "com.miui.securitycenter",
@@ -91,8 +89,7 @@ object BedtimePolicy {
     fun isAllowed(pkg: String?, config: BedtimeConfig, ownPackage: String, extraAllowed: Set<String> = emptySet()): Boolean {
         if (pkg == null) return true
         if (pkg == ownPackage || pkg in SYSTEM_ALLOWED || pkg in extraAllowed || pkg in config.allowedPackages) return true
-        if (pkg in SETTINGS_APPS) return !config.blockSettings
-        return false
+        return pkg in SETTINGS_APPS
     }
 
     /** Runtime for the night that started at [windowStartMs] (resets passes on a new night). */
@@ -137,19 +134,4 @@ object BedtimePolicy {
         return rt.copy(passesUsed = rt.passesUsed + 1, graceUntilMs = nowMs + config.emergencyMinutes * MINUTE_MS)
     }
 
-    /** True if [new] is easier to escape than [old] (needs an unlock while protection is locked). */
-    fun isWeakening(old: BedtimeConfig, new: BedtimeConfig): Boolean {
-        if (old.enabled && !new.enabled) return true
-        if (old.enabled && (old.startMinute != new.startMinute || old.endMinute != new.endMinute)) return true
-        if (old.strict && !new.strict) return true
-        if (old.strict && new.strict && strictStrength(new.strictMinutes) < strictStrength(old.strictMinutes)) return true
-        if (old.blockSettings && !new.blockSettings) return true
-        if (new.emergencyPassesPerNight > old.emergencyPassesPerNight) return true
-        if (new.emergencySteps < old.emergencySteps) return true
-        if (new.emergencyMinutes > old.emergencyMinutes) return true
-        if (!old.allowedPackages.containsAll(new.allowedPackages)) return true
-        return false
-    }
-
-    private fun strictStrength(minutes: Int) = if (minutes <= 0) Int.MAX_VALUE else minutes
 }

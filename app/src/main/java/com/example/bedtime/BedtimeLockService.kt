@@ -28,8 +28,10 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * Runs during the bedtime window. Once a second it checks which app is in front
- * (UsageStatsManager) and covers non-allowed apps with [BedtimeOverlay].
+ * Always-on bedtime guard. It runs all day as a quiet notification and checks the clock itself,
+ * so the lock starts every night without relying on an alarm broadcast (which MIUI/HyperOS
+ * blocks when it has killed the app). Inside the window it checks the app in front once a
+ * second (UsageStatsManager) and covers non-allowed apps with [BedtimeOverlay].
  */
 class BedtimeLockService : Service() {
     private val handler = Handler(Looper.getMainLooper())
@@ -38,12 +40,18 @@ class BedtimeLockService : Service() {
     private var lastQueryMs = 0L
     private var suppressUntilMs = 0L
     private lateinit var extraAllowed: Set<String>
+    private var lastActive: Boolean? = null
 
     private val tick = object : Runnable {
         override fun run() {
-            poll()
+            val active = poll() ?: return // service stopping
             val interactive = (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
-            handler.postDelayed(this, if (interactive) 1_000L else 3_000L)
+            val delay = when {
+                !active -> 60_000L      // daytime: just watch the clock
+                interactive -> 1_000L
+                else -> 3_000L
+            }
+            handler.postDelayed(this, delay)
         }
     }
 
@@ -70,19 +78,26 @@ class BedtimeLockService : Service() {
         return START_STICKY
     }
 
-    private fun poll() {
+    /** Returns whether the lock window is active now, or null if the service stopped. */
+    private fun poll(): Boolean? {
         val settings = BedtimeSettings(this)
         val config = settings.config
         val now = System.currentTimeMillis()
         val tz = TimeZone.getDefault()
-        if (BedtimePolicy.activeWindowStartMs(now, tz, config) == null) {
+        val active = BedtimePolicy.activeWindowStartMs(now, tz, config) != null
+        if (!active && !config.enabled) {
+            // Turned off (and no test lock running): nothing to guard.
             stopEverything()
-            return
+            return null
         }
-        // The accessibility service draws the cover itself when it's running.
-        if (com.example.protection.ShortFormBlockerService.instance != null) {
+        if (active != lastActive) {
+            lastActive = active
+            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                .notify(NOTIFICATION_ID, buildNotification())
+        }
+        if (!active) {
             overlay?.hide()
-            return
+            return false
         }
         val fg = foregroundPackage(now)
         val block = now >= suppressUntilMs &&
@@ -95,6 +110,7 @@ class BedtimeLockService : Service() {
         } else {
             overlay?.hide()
         }
+        return true
     }
 
     private fun onAllowedAppLaunched() {
@@ -145,14 +161,22 @@ class BedtimeLockService : Service() {
 
     private fun buildNotification(): Notification {
         val config = BedtimeSettings(this).config
-        val end = BedtimePolicy.nextOccurrenceMs(System.currentTimeMillis(), TimeZone.getDefault(), config.endMinute)
+        val now = System.currentTimeMillis()
+        val tz = TimeZone.getDefault()
+        val fmt = SimpleDateFormat("h:mm a", Locale.getDefault())
+        val active = BedtimePolicy.activeWindowStartMs(now, tz, config) != null
+        val text = when {
+            BedtimePolicy.isTestActive(now, config) -> "TEST lock is on until ${fmt.format(Date(config.testUntilMs))}."
+            active -> "On until ${fmt.format(Date(BedtimePolicy.nextOccurrenceMs(now, tz, config.endMinute)))}. Go to sleep."
+            else -> "Armed: starts by itself at ${fmt.format(Date(BedtimePolicy.nextOccurrenceMs(now, tz, config.startMinute)))}."
+        }
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("Bedtime lock is on")
-            .setContentText("Until ${SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(end))}. Go to sleep.")
+            .setContentTitle(if (active) "Bedtime lock is ON" else "Bedtime lock armed")
+            .setContentText(text)
             .setOngoing(true)
             .setContentIntent(open)
             .build()
@@ -167,13 +191,16 @@ class BedtimeLockService : Service() {
         var isRunning = false
             private set
 
-        fun start(context: Context) {
+        /** Returns false if Android refused (e.g. started from the background on Android 12+). */
+        fun start(context: Context): Boolean {
             val intent = Intent(context, BedtimeLockService::class.java)
-            try {
+            return try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
                 else context.startService(intent)
+                true
             } catch (e: Exception) {
                 e.printStackTrace()
+                false
             }
         }
 

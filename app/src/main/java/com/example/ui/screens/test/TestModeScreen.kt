@@ -1,7 +1,6 @@
 package com.example.ui.screens.test
 
 import android.content.Context
-import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,11 +37,6 @@ import com.example.bedtime.BedtimeScheduler
 import com.example.bedtime.BedtimeSettings
 import com.example.data.model.AlarmItem
 import com.example.data.preferences.AlarmEventLog
-import com.example.protection.ProtectionPolicy
-import com.example.protection.ProtectionSettings
-import com.example.protection.ShortFormBlockerService
-import com.example.protection.ShortFormDetector
-import com.example.protection.ShortFormSettings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -61,9 +55,7 @@ fun TestModeScreen(onNavigateBack: () -> Unit) {
         }
     }
     val bedtime = remember { BedtimeSettings(context) }
-    val protection = remember { ProtectionSettings(context) }
     val testUntil = bedtime.config.testUntilMs
-    val prot = protection.current(now)
 
     Scaffold(topBar = {
         TopAppBar(
@@ -83,7 +75,7 @@ fun TestModeScreen(onNavigateBack: () -> Unit) {
             item {
                 Text(
                     "Try every feature with short timers. Tests end by themselves and can only add " +
-                        "restrictions, so they can't switch your real protection off.",
+                        "restrictions, so they can't switch your real lock off.",
                     fontSize = 13.sp
                 )
             }
@@ -110,39 +102,6 @@ fun TestModeScreen(onNavigateBack: () -> Unit) {
                     bedtime.config = bedtime.config.copy(testStartMs = t, testUntilMs = t + 5 * 60_000L)
                     BedtimeScheduler.ensure(context)
                     AlarmEventLog(context).add("TEST bedtime lock started (5 min)")
-                }
-            }
-            item {
-                val practiceLeft = ((prot.practiceUntilMs - now) / 1000).coerceAtLeast(0)
-                val canStart = ProtectionPolicy.canStartPractice(prot, now) && practiceLeft == 0L
-                TestCard(
-                    "3. Settings protection practice (10 minutes)",
-                    if (practiceLeft > 0)
-                        "Running: ${practiceLeft / 60}:%02d left. Now try Settings > Apps > RepRise, or Display over other apps: you should be sent Home. Then go to Bedtime lock > Request unlock; after 1 minute the 15-minute window opens.".format(practiceLeft % 60)
-                    else if (!canStart) "Your real protection is locked, so practice isn't needed."
-                    else "Locks protection with a 1-minute wait instead of ${prot.delayHours} h. Needs the RepRise protection service ON in Accessibility.",
-                    "Start practice",
-                    enabled = canStart
-                ) {
-                    protection.state = protection.current().copy(
-                        practiceUntilMs = System.currentTimeMillis() + ProtectionPolicy.PRACTICE_LENGTH_MS,
-                        requestedAtMs = 0L
-                    )
-                    AlarmEventLog(context).add("TEST protection practice started (10 min)")
-                }
-            }
-            item {
-                val on = ShortFormBlockerService.isEnabled(context)
-                TestCard(
-                    "4. Reels & Shorts",
-                    "Protection service: ${if (on) "ON" else "OFF"}. Blocked today: ${ShortFormSettings(context).blockedToday()}. " +
-                        "Open Shorts in YouTube: it should close with a message." +
-                        if (on) "" else "\n\n" + com.example.ui.screens.reliability.ReliabilityChecks.RESTRICTED_SETTINGS_HELP,
-                    "Open YouTube"
-                ) {
-                    val launch = context.packageManager.getLaunchIntentForPackage(ShortFormDetector.YOUTUBE)
-                    if (launch != null) context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    else Toast.makeText(context, "YouTube isn't installed", Toast.LENGTH_SHORT).show()
                 }
             }
         }

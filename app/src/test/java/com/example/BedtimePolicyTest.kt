@@ -23,7 +23,6 @@ class BedtimePolicyTest {
         allowedPackages = setOf("com.whatsapp", "com.freelancer.android.messenger"),
         strict = true,
         strictMinutes = 60,
-        blockSettings = true,
         emergencyPassesPerNight = 2,
         emergencyMinutes = 5
     )
@@ -65,12 +64,8 @@ class BedtimePolicyTest {
     }
 
     @Test
-    fun settingsAppsBlockedOnlyWhenConfigured() {
-        val night = at(7, 1, 0)
-        assertTrue(BedtimePolicy.shouldBlock(night, tz, "com.android.settings", config, BedtimeRuntime(), own))
-        assertTrue(BedtimePolicy.shouldBlock(night, tz, "com.miui.securitycenter", config, BedtimeRuntime(), own))
-        assertFalse(BedtimePolicy.shouldBlock(night, tz, "com.android.settings",
-            config.copy(blockSettings = false), BedtimeRuntime(), own))
+    fun settingsStayUsableDuringLock() {
+        assertFalse(BedtimePolicy.shouldBlock(at(7, 1, 0), tz, "com.android.settings", config, BedtimeRuntime(), own))
     }
 
     @Test
@@ -126,16 +121,4 @@ class BedtimePolicyTest {
         assertTrue(BedtimePolicy.canEditSettings(t + 5 * 60_000, tz, test))
     }
 
-    @Test
-    fun weakeningDetection() {
-        assertTrue(BedtimePolicy.isWeakening(config, config.copy(enabled = false)))
-        assertTrue(BedtimePolicy.isWeakening(config, config.copy(startMinute = 0)))
-        assertTrue(BedtimePolicy.isWeakening(config, config.copy(strictMinutes = 30)))
-        assertTrue(BedtimePolicy.isWeakening(config, config.copy(allowedPackages = config.allowedPackages + "com.facebook.katana")))
-        assertTrue(BedtimePolicy.isWeakening(config, config.copy(emergencyPassesPerNight = 3)))
-        assertFalse(BedtimePolicy.isWeakening(config, config.copy(strictMinutes = 0)))
-        assertFalse(BedtimePolicy.isWeakening(config, config.copy(allowedPackages = setOf("com.whatsapp"))))
-        assertFalse(BedtimePolicy.isWeakening(config, config.copy(emergencyPassesPerNight = 1, emergencySteps = 100)))
-        assertFalse(BedtimePolicy.isWeakening(config.copy(enabled = false), config))
-    }
 }

@@ -6,9 +6,9 @@ import android.content.Intent
 
 class BedtimeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        when (intent.action) {
-            ACTION_START -> BedtimeLockService.start(context)
-            ACTION_END -> BedtimeLockService.stop(context)
+        // Both just make sure the always-on guard is running; it decides from the clock.
+        if (intent.action == ACTION_START || intent.action == ACTION_END) {
+            BedtimeLockService.start(context)
         }
         BedtimeScheduler.scheduleBoundaries(context)
     }

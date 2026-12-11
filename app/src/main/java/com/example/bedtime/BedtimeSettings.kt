@@ -16,7 +16,6 @@ class BedtimeSettings(context: Context) {
                 allowedPackages = prefs.getStringSet("allowed", d.allowedPackages)?.toSet() ?: emptySet(),
                 strict = prefs.getBoolean("strict", d.strict),
                 strictMinutes = prefs.getInt("strict_minutes", d.strictMinutes),
-                blockSettings = prefs.getBoolean("block_settings", d.blockSettings),
                 emergencySteps = prefs.getInt("em_steps", d.emergencySteps),
                 emergencyMinutes = prefs.getInt("em_minutes", d.emergencyMinutes),
                 emergencyPassesPerNight = prefs.getInt("em_passes", d.emergencyPassesPerNight),
@@ -32,7 +31,6 @@ class BedtimeSettings(context: Context) {
                 .putStringSet("allowed", c.allowedPackages)
                 .putBoolean("strict", c.strict)
                 .putInt("strict_minutes", c.strictMinutes)
-                .putBoolean("block_settings", c.blockSettings)
                 .putInt("em_steps", c.emergencySteps)
                 .putInt("em_minutes", c.emergencyMinutes)
                 .putInt("em_passes", c.emergencyPassesPerNight)

@@ -16,14 +16,6 @@ import android.provider.Settings
 /** Status checks and settings shortcuts that decide whether alarms survive on real phones. */
 object ReliabilityChecks {
 
-    /** Android 13+ blocks Accessibility for apps installed from an APK until the user allows it. */
-    const val RESTRICTED_SETTINGS_HELP =
-        "Can't turn it on (\"For your security, this setting is currently unavailable\")? " +
-            "1) Try to switch RepRise protection on in Accessibility once. " +
-            "2) Tap 'Open RepRise app info', then the ⋮ menu (top-right) > 'Allow restricted settings', and confirm. " +
-            "3) Go back to Accessibility > Downloaded apps > RepRise protection > On. " +
-            "Do this before turning Settings protection on."
-
     val isXiaomi: Boolean
         get() = Build.MANUFACTURER.equals("Xiaomi", true) ||
             Build.BRAND.lowercase().let { it == "xiaomi" || it == "redmi" || it == "poco" }

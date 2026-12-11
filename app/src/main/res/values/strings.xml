@@ -1,7 +1,5 @@
 <resources>
     <string name="app_name">RepRise</string>
-    <string name="short_form_blocker_label">RepRise protection (bedtime, Reels/Shorts, settings guard)</string>
-    <string name="short_form_blocker_description">Blocks Reels and Shorts in YouTube, Instagram and Facebook, shows the bedtime lock over blocked apps, and stops RepRise\'s own permissions being switched off from Settings while protection is locked. It reads which app is open and the screen text of those apps and of Settings pages that mention RepRise. Nothing is stored or sent anywhere.</string>
     <string name="device_admin_label">RepRise uninstall protection</string>
     <string name="device_admin_description">Prevents RepRise from being uninstalled while protection is on. It asks for no other powers.</string>
 </resources>

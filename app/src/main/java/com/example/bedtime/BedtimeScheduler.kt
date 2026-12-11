@@ -8,9 +8,9 @@ import android.os.Build
 import java.util.TimeZone
 
 /**
- * Arms exact alarms for the bedtime start and end, and starts the lock if we are inside the
- * window right now. Starting via an exact alarm (not directly) is what lets the foreground
- * service start from the background on Android 12+.
+ * Keeps the always-on [BedtimeLockService] running while bedtime is enabled (or a test lock is
+ * running). Exact alarms at the start/end times are a backup that restarts the service if the
+ * phone killed it.
  */
 object BedtimeScheduler {
     private const val RC_START = 7001
@@ -23,16 +23,15 @@ object BedtimeScheduler {
         am.cancel(pi(context, BedtimeReceiver.ACTION_START, RC_START))
         am.cancel(pi(context, BedtimeReceiver.ACTION_END, RC_END))
 
-        if (!config.enabled) {
+        val now = System.currentTimeMillis()
+        if (!config.enabled && !BedtimePolicy.isTestActive(now, config)) {
             BedtimeLockService.stop(context)
             return
         }
         scheduleBoundaries(context)
 
-        val now = System.currentTimeMillis()
-        if (BedtimePolicy.activeWindowStartMs(now, TimeZone.getDefault(), config) != null &&
-            !BedtimeLockService.isRunning
-        ) {
+        if (!BedtimeLockService.isRunning && !BedtimeLockService.start(context)) {
+            // Not allowed from the background: an exact alarm may start it instead.
             setExact(am, now + 1_500L, pi(context, BedtimeReceiver.ACTION_START, RC_START_NOW))
         }
     }
